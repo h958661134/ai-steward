@@ -29,6 +29,10 @@ def snapshot():
 with tempfile.TemporaryDirectory() as temp:
     base = Path(temp)
     os.environ["AI_STEWARD_HOME"] = str(base / "配置")
+    version = subprocess.check_output([sys.executable, "-B", "-I", "-S", "-X", "utf8",
+                                       str(scripts / "steward.py"), "version", "--json"])
+    assert json.loads(version) == {"version": "2.4", "api": 1, "reviewApi": 1}
+    assert not list(base.iterdir())
     root = base / "测试 库"
     m.init(root)
     assert query("tree")["groups"] == [] and query("search")["items"] == []
