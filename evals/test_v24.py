@@ -69,6 +69,102 @@ class V24(unittest.TestCase):
         self.assertFalse(path.exists())
         self.assertNotIn("列表重复",(self.root/"总览.md").read_text(encoding="utf8"))
 
+    def test_partial_sessions(self):
+        def put(sid,rows):
+            path = self.d/"sessions"/sid/self.session.name
+            path.parent.mkdir()
+            path.write_text("\n".join(json.dumps(x,ensure_ascii=False) if isinstance(x,dict)
+                                      else x for x in rows),encoding="utf8")
+        def events(sid):
+            return list(map(json.loads,native(sid,[("列表同步失败","BUG-10")]).splitlines()))
+        for state in ("aborted","error"):
+            rows = events(state)
+            rows[-1]["data"]["reason"] = dict(kind=state,message="超时 E42 "+state)
+            put(state,rows)
+        put("cut",events("cut")[:3]+['{"type":"assistant/message"'])
+        put("open",events("open")[:-1])
+        rows = events("multi")
+        rows.insert(3,"坏行")
+        rows.insert(4,dict(seq=10,type="user/message",source="human",text="换个话题，旋转 BUG-21"))
+        rows.extend(events("multi")[1:])
+        put("multi",rows)
+        put("empty",events("empty")[:2])
+        report = json.loads(self.cli("history",self.d/"sessions"))
+        self.assertEqual(report["done"],5)
+        self.assertEqual(report["skipped"],1)
+        self.assertEqual(report["skip_reasons"],{"空会话":1,"无法读取（权限或编码问题）":0})
+        self.assertEqual(report["bad_lines"],2)
+        self.assertEqual(report["states"],dict(error=1,aborted=1,unfinished=3,completed=2))
+        self.assertEqual(report["errors"],[])
+        jobs = [j for line in self.calls.read_text(encoding="utf8").splitlines()
+                for j in json.loads(line)["data"]]
+        self.assertEqual(len(jobs),7)
+        self.assertTrue(all(sum(t.startswith("用户 ") for _,t in j["lines"])==1 for j in jobs))
+        rows = self.index()
+        for state in ("aborted","error","open","cut"):
+            r = next(x for x in rows if x["source"].startswith(state+"#"))
+            self.assertEqual(r["confidence"],"低")
+            body = (self.root/r["path"]).read_text(encoding="utf8")
+            self.assertIn("未确认结论",body)
+            if state in ("aborted","error"):
+                self.assertIn("踩过的坑："+state+" 超时 E42 "+state,body)
+        self.assertTrue(any(x["title"]=="本轮 BUG-21" for x in rows))
+        self.session.write_bytes(b"\xff\xfe\xff")
+        bad = json.loads(self.cli("history",self.session,code=1))
+        self.assertEqual(bad["skip_reasons"]["无法读取（权限或编码问题）"],1)
+
+    def test_error_to_handbook(self):
+        rows = list(map(json.loads,native("e",[("同步报错","BUG-98")]).splitlines()))
+        rows[-1]["data"]["reason"] = dict(kind="error",error=dict(message="E42 重试失败"))
+        self.session.write_text("\n".join(map(json.dumps,rows)),encoding="utf8")
+        self.mem("init",self.root,"--source","dsh="+str(self.session.parent))
+        head = json.loads(self.cli("browse","book-search"))["items"][0]
+        self.assertIn("未确认结论",head["summary"])
+        entry = json.loads(self.cli("browse","book-detail","--id",head["id"]))["entry"]
+        self.assertIn("E42 重试失败",entry["pitfall"])
+        path = next(p for p in (self.root/"手册").rglob("*.md") if p.name!="INDEX.md")
+        self.assertIn("E42 重试失败",path.read_text(encoding="utf8").split("## 踩过的坑")[1])
+
+    def test_upgrade_and_browse(self):
+        self.arc("trace",[item("断网重连后列表重复",body="原文仅限来源")])
+        r = self.index()[0]
+        raw = self.root/"_原始记录"
+        for name in ("projects","_global"):
+            (raw/name).rename(self.root/name)
+        old = r["path"].split("/",1)[1]
+        doc = self.root/"引用.md"
+        doc.write_text("[旧链接]("+old+"#证据)",encoding="utf8")
+        self.assertFalse(json.loads(self.cli("browse","book-tree"))["ready"])
+        self.cli("handbook","--root",self.root)
+        self.assertFalse((self.root/"projects").exists())
+        self.assertFalse((self.root/"_global").exists())
+        self.assertIn("手册/INDEX.md",(self.root/"INDEX.md").read_text(encoding="utf8"))
+        self.assertIn(r["path"]+"#证据",unquote(doc.read_text(encoding="utf8")))
+        self.assertEqual(load(self.root/"_inbox/legacy-paths.json")[old],r["id"])
+        self.assertIn(old,(raw/"旧路径.md").read_text(encoding="utf8"))
+        mapping = load(self.root/"_inbox/handbook-map.json")
+        self.assertEqual(mapping[old],mapping[r["path"]])
+        self.assertTrue((self.root/mapping[old]).is_file())
+        self.cli("handbook","--root",self.root)
+        def snapshot():
+            return {p:p.stat().st_mtime_ns for p in self.root.rglob("*") if p.is_file()}
+        before = snapshot()
+        tree = json.loads(self.cli("browse","book-tree"))
+        self.assertEqual(tree["groups"],[dict(project="星舟相册",task="排障",sub="离线同步",count=1)])
+        out = json.loads(self.cli("browse","book-search","--text","主键 覆盖","--project","星舟相册"))
+        self.assertNotIn("原文仅限来源",str(out))
+        head = out["items"][0]
+        self.assertEqual(head["count"],1)
+        self.assertIn("按主键",head["summary"])
+        detail = json.loads(self.cli("browse","book-detail","--id",head["id"]))["entry"]
+        self.assertEqual(detail["sources"][0]["id"],r["id"])
+        self.assertNotIn("原文仅限来源",str(detail))
+        self.assertEqual(detail["steps"],["按主键合并"])
+        args = ("browse","book-source","--id",head["id"],"--record")
+        self.assertEqual(json.loads(self.cli(*args,r["id"]))["entry"]["body"],"原文仅限来源")
+        self.assertEqual(json.loads(self.cli(*args,"EXP-other",code=1))["error"],"NOT_FOUND")
+        self.assertEqual(snapshot(),before)
+
     def test_foreground_only_when_explicit(self):
         save(self.cfg,dict(load(self.cfg),headless_verified=False,command=[],batch_size=1))
         self.session.write_text(native("sample",[("断网重连后列表重复","按主键覆盖")]),encoding="utf8")

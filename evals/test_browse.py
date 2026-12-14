@@ -17,7 +17,7 @@ def query(*args, error=None):
                           capture_output=True, encoding="utf8")
     data = json.loads(proc.stdout)
     assert proc.returncode == int(error is not None) and data.get("error") == error, data
-    assert data["api"] == 1 and data["version"] == "2.3"
+    assert data["api"] == 1 and data["version"] == "2.4"
     return data
 
 

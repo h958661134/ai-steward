@@ -21,6 +21,7 @@ SKILL = st.SKILL_ROOT
 TYPES = "上下文卡 流程 经验 工作记录 项目经验 决策 AI用法 模板 未决".split()
 FIELDS = "id type project title tags date source evidence status confidence".split()
 INBOX = "_inbox"
+RAW = "_原始记录"
 
 
 def require(ok, message):
@@ -92,7 +93,7 @@ def init(root, sources=None, interactive=False):
              headless_verified=False, command=[],
              chunk_chars=16000, batch_size=4, metrics=[], layout="repo-first", min_items=2))
     config(root)
-    for d in (INBOX, "projects", "自评", "_global"):
+    for d in (INBOX, RAW, "自评"):
         (root/d).mkdir(parents=True, exist_ok=True)
     with lock(root):
         dimensions = root/"自评/维度.json"
@@ -187,7 +188,7 @@ def render(r):
 
 
 def folder(root, p):
-    path = root/p if p == "_global" else root/"projects"/name(p)
+    path = root/RAW/p if p == "_global" else root/RAW/"projects"/name(p)
     require(path.resolve() == path, "不支持链接项目目录")
     return path
 
@@ -218,13 +219,15 @@ def rows(root):
 
 def read_rows(root):
     found = {}
-    for parent in (root/"_global", root/"projects"):
+    # 只读接口兼容旧目录；仅在写锁下重建索引时迁移。
+    for parent in (root/RAW/"_global", root/RAW/"projects", root/"_global", root/"projects"):
+        require(parent.resolve()==parent,"原始记录目录不能是链接")
         for path in sorted(parent.rglob("*.md")):
             if path.name == "INDEX.md":
                 continue
             require(path.resolve() == path, "库内请勿使用链接")
             r = parse(path)
-            parts = path.relative_to(root).parts
+            parts = path.relative_to(parent.parent).parts
             valid = parts[0]=="_global" if r["project"]=="_global" else (
                 parts[0]=="projects" and r["project"] in parts[1:-1][:2])
             require(valid and r["id"] not in found,
@@ -545,6 +548,11 @@ def undo(root, cfg, batch):
         (root/r["path"]).replace(dest/(r["id"]+".md"))
     save(path, dict(undone=True,task=rec.get("task"),session_key=rec.get("session_key"),
                     segments=rec.get("segments",[])))
+    if re.fullmatch("[0-9a-f]{24}",rec.get("session_key") or ""):
+        cursor = root/INBOX/"cursors"/(rec["session_key"]+".json")
+        saved = st.read_json(cursor,{})
+        if saved.get("open") and rec.get("task")==saved.get("task"):
+            save(cursor,dict(saved,undone=True))
     # evolver 历史不可原地删题，纠错后换独立工作区。
     for work in workspaces:
         if work.exists():

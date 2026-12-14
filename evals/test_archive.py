@@ -123,14 +123,14 @@ class Regression(unittest.TestCase):
     def test_refusal_before_model_or_cache(self):
         self.session.write_text(native("no-store",[("不要归档，本次不留存","BUG-99")]),encoding="utf8")
         result=json.loads(self.cli("curate","run"))
-        self.assertEqual(result["scan"]["skipped"],1)
+        self.assertEqual(result["scan"]["outside"],1)
         self.assertIn("排除",self.arc("no-store",[item()]))
         self.mem("exclude","--session","other")
         self.session.write_text(native("other",[("普通对话","BUG-25")]),encoding="utf8")
-        self.assertEqual(self.scan()["skipped"],1)
+        self.assertEqual(self.scan()["outside"],1)
         txt=self.d/"refused.txt"
         txt.write_text("Session-ID: refuse-text\n用户：复盘\n这次不留存\n助手：BUG-12",encoding="utf8")
-        self.assertEqual(self.scan(txt)["skipped"],1)
+        self.assertEqual(self.scan(txt)["outside"],1)
         self.assertFalse(self.calls.exists())
         self.assertFalse((self.root/"_inbox/progress").exists())
         self.assertFalse(self.index())
@@ -146,7 +146,7 @@ class Regression(unittest.TestCase):
         self.assertTrue(self.index()[0]["date"].startswith("2026-12-"))
         self.session.write_text(native("sid",turns+[("更正上一条","BUG-12")]),encoding="utf8")
         self.assertEqual(self.scan()["done"],1)
-        self.assertEqual(self.scan()["skipped"],1)
+        self.assertEqual(self.scan()["unchanged"],1)
         self.assertEqual(sorted(r["title"] for r in self.index()),["本轮 BUG-11","本轮 BUG-12"])
         calls=self.calls.read_text(encoding="utf8").splitlines()
         self.assertEqual(len(calls),2)
@@ -155,7 +155,7 @@ class Regression(unittest.TestCase):
         self.assertIn("新增 0",self.card("sid","P2"))
         rec=next(x for x in (self.root/"_inbox/sessions").glob("*.json") if "6" in load(x)["segments"])
         self.mem("undo",rec.stem)
-        self.assertEqual(self.scan()["skipped"],1)
+        self.assertEqual(self.scan()["unchanged"],1)
         self.assertEqual(len(self.index()),1)
 
     def card(self,sid,seg):
@@ -186,11 +186,11 @@ class Regression(unittest.TestCase):
         r=self.index()[0]
         self.assertEqual((r["source"],r["project"],r["date"]),("one#5","甲","2026-12-01"))
         p.write_text("Project: 甲\nProject: 乙\nBUG-02",encoding="utf8")
-        self.assertTrue(self.scan(p,code=1)["errors"])
+        self.assertEqual(self.scan(p)["bad_lines"],1)
         marker=json.dumps(dict(marker="AI_STEWARD_INTERNAL_V2",instruction="提炼",data=[]))
         self.session.write_text(native("internal",[(marker,"BUG-01")]),encoding="utf8")
-        self.assertEqual(self.scan()["skipped"],1)
-        self.assertEqual(len(self.calls.read_text(encoding="utf8").splitlines()),1)
+        self.assertEqual(self.scan()["outside"],1)
+        self.assertEqual(len(self.calls.read_text(encoding="utf8").splitlines()),2)
 
     def test_flat_control_and_epoch_header(self):
         events=[dict(seq=0,type="turn/start"),dict(seq=1,type="user/message",source="user",text="复测"),
@@ -209,13 +209,16 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.scan()["done"],1)
         self.assertEqual(sorted(x["source"] for x in self.index()),["iso#2","public#2"])
 
-    def test_bad_header_or_broken_turn_not_consumed(self):
+    def test_open_turn_later_completed(self):
         raw=native("again",[("正常","BUG-12")])
         self.session.write_text(raw.rsplit("\n",2)[0],encoding="utf8")
-        self.assertTrue(self.scan(code=1)["errors"])
-        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.scan()["done"],1)
+        self.assertEqual(self.index()[0]["confidence"],"低")
+        self.assertEqual(self.scan()["unchanged"],1)
         self.session.write_text(raw,encoding="utf8")
         self.assertEqual(self.scan()["done"],1)
+        self.assertEqual(self.scan()["unchanged"],1)
+        self.assertEqual(len(self.index()),2)
 
     def test_unsupported_claims(self):
         self.arc("claims",[item("版本验收",body="关键交付进行中，尚未交付",age=10),

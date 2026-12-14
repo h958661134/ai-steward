@@ -150,7 +150,8 @@ def run(root,cfg):
         event = dict(status="failed")
         try:
             report = history.scan(root,cfg)
-            event.update(done=report["done"], skipped=report["skipped"])
+            event.update(done=report["done"], skipped=report["skipped"],bad_lines=report["bad_lines"],
+                         skip_reasons=report["skip_reasons"],unchanged=report["unchanged"])
             with m.lock(root):
                 data,stale = prepare(root,cfg)
             summary = dict(scan=report,stale=stale,clusters=len(data),merge=propose(root,cfg,data))

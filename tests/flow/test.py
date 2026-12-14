@@ -78,13 +78,13 @@ first = json.loads(run("history",exports,fail=True,code=1))
 assert first["done"]==15 and first["errors"],first
 count = len(read(calls).splitlines())
 second = json.loads(run("history",exports))
-assert second["done"]==3 and second["skipped"]==15 and len(read(calls).splitlines())==count+1
+assert second["done"]==3 and second["unchanged"]==15 and len(read(calls).splitlines())==count+1
 assert not (d/"escape.txt").exists()
-assert json.loads(run("history",exports))["skipped"]==18
+assert json.loads(run("history",exports))["unchanged"]==18
 assert len(listing())==18 and all(r["status"]=="auto" for r in listing())
 assert len(set(r["type"] for r in listing()))==9
-assert (root/"projects/星舟/上下文卡.md").exists()
-assert all((root/"projects"/p/"INDEX.md").exists() for p in projects)
+assert (root/"_原始记录/projects/星舟/上下文卡.md").exists()
+assert all((root/"_原始记录/projects"/p/"INDEX.md").exists() for p in projects)
 git=d/"Apollo"
 (git/".git").mkdir(parents=True)
 (git/"src").mkdir()
@@ -140,7 +140,7 @@ pack=json.loads(run("whitebox","--start",ago(30),"--end",ago(0)))
 assert pack["sources"]==19 and pack["runs"]==1
 folder=Path(pack["directory"])
 assert "手机回归 20 次未复现" in read(folder/"草稿.md")
-for p in [folder/"草稿.md",folder/"证据包.md",root/"INDEX.md",*root.glob("projects/*/INDEX.md")]:
+for p in [folder/"草稿.md",folder/"证据包.md",root/"INDEX.md",*root.glob("_原始记录/projects/*/INDEX.md")]:
     for link in re.findall(r"\]\(([^)]+)\)",read(p)):
         assert (p.parent/unquote(link)).is_file(),link
 for line in read(folder/"草稿.md").splitlines():
@@ -172,10 +172,10 @@ bad=d/"bad"
 bad.mkdir()
 (bad/"session.v4.jsonl").write_text(session(0),encoding="utf8")
 (bad/"session.v99.jsonl").write_text("{}",encoding="utf8")
-assert json.loads(run("history",bad,code=1))["errors"]
+assert json.loads(run("history",bad))["skip_reasons"]["空会话"]==1
 (bad/"session.v99.jsonl").unlink()
 (bad/"session.v4.jsonl").write_text(session(0).rsplit("\n",2)[0],encoding="utf8")
-assert json.loads(run("history",bad,code=1))["errors"]
+assert json.loads(run("history",bad))["states"]=={"unfinished":1}
 run("curate","run")
 assert len(read(cases).splitlines())==3
 work=Path(run("steward","session","--once").splitlines()[-1])

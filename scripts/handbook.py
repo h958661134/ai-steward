@@ -1,5 +1,6 @@
 """以原库为依据生成中文手册，原条目、审批和旧链接保持不变。"""
 import argparse
+import html
 from collections import Counter, defaultdict
 import math
 from pathlib import Path
@@ -34,7 +35,7 @@ def clusters(rows):
     """按项目建立二元词倒排表，按 TF-IDF 余弦选择相近的簇中心。"""
     buckets = defaultdict(list)
     for row in sorted(rows,key=lambda r:r["id"]):
-        buckets[row["project"]].append(row)
+        buckets[row["project"],"未确认结论" in row["tags"]].append(row)
     for bucket in buckets.values():
         tokens = [{t:r["title"].lower().count(t) for t in st.tokens(r["title"])} for r in bucket]
         df = Counter(t for v in tokens for t in v)
@@ -113,7 +114,7 @@ def ask(root,cfg,instruction,data):
 def summarize(row,limit):
     text = " ".join(row["body"].split())
     return dict(id=row["id"],title=row["title"],date=row["date"],type=row["type"],
-                status=row["status"],body=text if len(text)<=limit else
+                status=row["status"],confidence=row["confidence"],body=text if len(text)<=limit else
                 text[:limit*2//3]+"…中间省略…"+text[-limit//3:])
 
 
@@ -130,6 +131,11 @@ def edit(root,cfg,group):
                 for row in refs:
                     yield from edit(root,cfg,[row])
                 continue
+        if any("未确认结论" in r["tags"] for r in refs):
+            page = dict(page,summary="未确认结论 · "+page["summary"])
+            errors = list(dict.fromkeys(r["body"].split("\n踩过的坑：",1)[1] for r in refs if "\n踩过的坑：" in r["body"]))
+            if errors:
+                page["pitfall"] += "\n"+"\n".join(errors)
         yield dict(page,refs=refs,date=max(r["date"] for r in refs))
 
 
@@ -172,7 +178,11 @@ def article(root,path,page):
         if field=="steps":
             lines.extend(f"{i}. {s}" for i,s in enumerate(page[field],1))
         else:
-            lines.append(page[field])
+            value = page[field]
+            if field=="pitfall" and "\n" in value:
+                note,errors = value.split("\n",1)
+                value = note+"\n\n<pre>"+html.escape(errors)+"</pre>"
+            lines.append(value)
         lines.append("")
     lines += ["## 出现次数","",str(page["count"])+" 次（按独立会话计）","","## 来源会话",""]
     lines.extend(citations(root,path,page["sources"]))
@@ -193,6 +203,7 @@ def render(root,pages):
         project = p["refs"][0]["project"]
         repo = aliases.setdefault(project,p["repo"])
         require(owners.setdefault(repo,project)==project,"不同代码仓中文名冲突，请核对仓库别名")
+        p["repo"] = repo
         folder = book/repo/p["task"]/p["topic"]
         path = folder/(p["slug"]+".md")
         if path in docs:
@@ -224,6 +235,10 @@ def render(root,pages):
     lines += ["","## 最常遇到的 10 个问题","",*listing(overview,ranked[:10]),"",
               "## 最近新增","",*listing(overview,sorted(pages,key=lambda p:p["date"],reverse=True)[:10])]
     docs[overview] = "\n".join(lines)+"\n"
+    by_id = {r["id"]:mapping[r["path"]] for p in pages for r in p["refs"]+p["sources"]}
+    for old,rid in st.read_json(root/m.INBOX/"legacy-paths.json",{}).items():
+        if rid in by_id:
+            mapping.setdefault(old,by_id[rid])
     return docs,mapping
 
 
@@ -257,6 +272,7 @@ def publish(root,docs,mapping):
             d.rmdir()
     m.save(root/m.INBOX/"handbook-map.json",mapping)
     m.save(state,updated)
+    layout.front(root)
 
 
 def active(root):
@@ -269,6 +285,7 @@ def active(root):
 def refresh(root,pages):
     for p in pages:
         p["sources"] = [x for r in p["refs"] for x in r["origins"]]
+        p["sourceIds"] = [r["id"] for r in p["sources"]]
         p["count"] = len({r["source"].rsplit("#",1)[0] for r in p["sources"]})
     publish(root,*render(root,pages))
     m.save(root/m.INBOX/"handbook-pages.json",[
@@ -288,6 +305,9 @@ def prune(root):
 def build(root,cfg):
     with m.lock(root,"handbook"):
         with m.lock(root):
+            layout.recover(root)
+            if any((root/d).exists() for d in ("projects","_global")):
+                m.indexes(root)
             rows = active(root)
         pages = [p for group in clusters(rows) for p in edit(root,cfg,group)]
         with m.lock(root):

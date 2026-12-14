@@ -23,20 +23,20 @@ class V21(unittest.TestCase):
                 continue
             for url in re.findall(r"\]\(([^)]+)\)",f.read_text(encoding="utf8")):
                 self.assertTrue((f.parent/unquote(url.split("#")[0])).is_file(),(f,url))
-        for d in (self.root/"projects").rglob("*"):
+        for d in (self.root/"_原始记录/projects").rglob("*"):
             if d.is_dir():
                 self.assertTrue((d/"INDEX.md").is_file())
 
     def test_fold_and_order(self):
         self.arc("a",[item("闪退一")])
-        self.assertEqual(Path(self.index()[0]["path"]).parent.as_posix(),"projects/相册")
+        self.assertEqual(Path(self.index()[0]["path"]).parent.as_posix(),"_原始记录/projects/相册")
         self.arc("b",[item("白屏二")])
         self.assertTrue(all("相册/排障/EXP" in x["path"] for x in self.index()))
         self.arc("c",[item("闪退三")])
         self.assertEqual(sum("相册/排障/闪退/" in r["path"] for r in self.index()),2)
         save(self.cfg,dict(load(self.cfg),layout="task-first",min_items=1))
         self.mem("index")
-        self.assertTrue(all(r["path"].startswith("projects/排障/相册/") for r in self.index()))
+        self.assertTrue(all(r["path"].startswith("_原始记录/projects/排障/相册/") for r in self.index()))
         self.links()
         self.assertEqual(len(json.loads(self.mem("search","--project","相册","--text","闪退"))["entries"]),2)
 
@@ -103,7 +103,7 @@ class V21(unittest.TestCase):
         self.assertEqual(load(state)["done"],1)
         self.assertEqual(db.read_bytes(),orig)
         self.cli("sources","resume")
-        self.assertEqual(load(state)["skipped"],4)
+        self.assertEqual(load(state)["unchanged"],4)
         calls=self.calls.read_text(encoding="utf8")
         self.assertNotIn("PRIVATE",calls)
         self.assertEqual(sum("lines" in json.loads(line)["data"][0] for line in calls.splitlines()),4)

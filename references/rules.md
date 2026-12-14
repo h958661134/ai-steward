@@ -15,11 +15,11 @@
 在 ai-steward 下运行。仅在未选历史的新库用 `python -X utf8 scripts/memory.py init "ROOT" --source none` 建库，已有库只连接，不传 --source none 清除既有选择。按回答设置 ROOT/_config.json 的 layout（默认 repo-first，备选 task-first）、min_items（正整数，默认 2）。在部署核验通过前不打开 headless_verified。
 
 - 确认后立即按 [手册流程](handbook.md) 在本轮执行。选多少来源传多少次 --source，重复 init 以本轮完整授权清单替换旧来源。示例 `python -X utf8 scripts/memory.py init "ROOT" --source "dsh=会话根" --source "zcode=数据库副本" --source "export=导出目录" --source "text=已清理文件或目录"`。所有路径换成真实绝对路径。只有获准历史可进入扫描路径。none 关闭补扫，不删除已有记录。
-- 先在所有来源中筛出拒绝留存和重复会话，再按来源顺序逐个读取完整会话。每批只报一行。每个片段立即保存提取结果，全部片段齐全才提交该会话。中断、配置未核实或读取失败时，检查 _inbox/import.json 和 scan.json，修复后用 `python -X utf8 scripts/sources.py resume`。进度文件反映本次运行，跨次依据 progress、cursors 和 sessions 恢复。归档不完整必须报数，不能说全部成功。
-- export 支持已清理的 TXT、Markdown、dsh 根层 ZIP 和会话 JSONL，其他格式先离线转成带头的文本。text 仅取 TXT、Markdown。来源格式和启用条件见 deployment.md。新增适配器只需在 scripts/sources.py 注册一个生成器，返回 Source(原文件,唯一标签,读取函数)。读取函数接收项目覆盖和库根，先排除拒绝与内部任务，再返回会话号、仓库、日期、脱敏的编号文字对、各轮结束偏移。异常必须上报。无需改写调度、提取和去重逻辑。
+- 先在所有来源中筛出拒绝留存和重复会话，再按来源顺序逐个读取会话的可见片段。每批只报一行。每个片段立即保存提取结果，全部片段齐全才提交该会话。中断、配置未核实或读取失败时，检查 _inbox/import.json 和 scan.json，修复后用 `python -X utf8 scripts/sources.py resume`。进度文件反映本次运行，跨次依据 progress、cursors 和 sessions 恢复。归档不完整必须报数，不能说全部成功。
+- export 支持已清理的 TXT、Markdown、dsh 根层 ZIP 和会话 JSONL，其他格式先离线转成带头的文本。text 仅取 TXT、Markdown。来源格式和启用条件见 deployment.md。新增适配器只需在 scripts/sources.py 注册一个生成器，返回 Source(原文件,唯一标签,读取函数)。读取函数接收项目覆盖和库根，先排除拒绝与内部任务，再返回会话号、仓库、日期、脱敏的编号文字对、各段结束偏移 history.Ends（含 states 与坏行计数 bad）。读取异常必须上报。无需改写调度、提取和去重逻辑。
 
 ## 目录和对话拆并
 
-- 默认 projects/相册/排障/闪退，备选 projects/排障/相册/闪退。全局资料在 _global。自动分类优先使用 tags 中的“任务=排障”“子类=闪退”，否则按标题和标签命中排障、验证、设计、研发、协作、复盘，未命中用经验类型。收尾按事实填类名，禁止把路径或人名放进标签。每次索引按实际条数从叶子往上收拢过小目录，保留代码仓和全局边界。修改规则后运行 `python -X utf8 scripts/memory.py index`。
+- 原始记录位于 _原始记录，默认 projects/相册/排障/闪退，备选 projects/排障/相册/闪退。全局资料在 _global。自动分类优先使用 tags 中的“任务=排障”“子类=闪退”，否则按标题和标签命中排障、验证、设计、研发、协作、复盘，未命中用经验类型。收尾按事实填类名，禁止把路径或人名放进标签。每次索引按实际条数从叶子往上收拢过小目录，保留代码仓和全局边界。修改规则后运行 `python -X utf8 scripts/memory.py index`。
 - 同层目录名相似度至少 0.60 只提示，见 目录合并建议.md。不同代码仓不合并。用户说“把排障下的闪退和白屏分开”时，从 _inbox/index.json 取当前范围编号，回查条目事实。助手生成 WORK/moves.json，例如 `{"EXP-示例1":["排障","闪退"],"EXP-示例2":["排障","白屏"]}`。用户说“把这两个合并”时给两组编号填同一目标，空子类表示直接放任务层。指代不明先在同一轮列出推荐范围，禁止猜测执行。
 - 运行 `python -X utf8 scripts/layout.py plan "WORK/moves.json"`。展示批次号、条目标题、原路和目标，包含自动收拢影响。建议保留不同根因的分类。只问一次是否按这批执行，未获同意保留原状。确认后 `python -X utf8 scripts/layout.py apply 批次号`。过期计划须重新预览。用户指定的条目固定分类，后续收拢不覆盖。保留原 ID、source 和证据，重写库内 Markdown 相对链接并更新各层索引。外部文档请按 ID 查询，勿硬编码库内路径。

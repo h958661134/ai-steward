@@ -15,9 +15,9 @@
 1. 将整个仓库克隆或拷贝到项目的 `.agents/skills/ai-steward/`，确保该目录下直接可见 `SKILL.md`。
 2. 对助手说 **“初始化 AI 管家”**。助手会引导建库，探测本机调度、历史来源与会话结束 hook，给出具体方案。你一次确认要开的项目，助手负责配置和验证。
 
-确认历史来源和内网 GLM 后，本轮就扫描。完成后打开个人库的 **总览.md**，按仓库、任务和主题浏览手册。每页列出结论、复现条件、验证方法和来源。新增为零时看回执里的原因与下一步。
+确认历史来源和内网 GLM 后，本轮就扫描。完成后打开个人库的 **总览.md**，按仓库、任务和主题浏览手册。每页列出结论、复现条件、验证方法和来源。新增为零时看回执里的原因与下一步。中止、报错、截断与多轮输入均按段扫描，坏行单列计数。异常段降低置信度并标记未确认结论，脱敏报错写入踩过的坑。
 
-旧版 v2 库在已核实的内网无头环境中执行 `python -X utf8 scripts/handbook.py --root "个人库绝对路径"` 即可原地生成手册。旧文件和链接保留。当前会话接力、断点与失败恢复见[历史与手册](references/handbook.md)。桌面插件读取的原库与 v1 接口保持兼容，接口版本标识沿用 2.3。
+旧版 v2 库在已核实的内网无头环境中执行 `python -X utf8 scripts/handbook.py --root "个人库绝对路径"` 即可原地生成手册。原件移入 _原始记录，库内 Markdown 链接同步更新。外部旧路径可在 _原始记录/旧路径.md 查询。当前会话接力、断点与失败恢复见[历史与手册](references/handbook.md)。桌面插件 0.3.0 默认读取手册，未生成时提示重整。原记录接口仍可用于已有脚本。
 
 从 v2.1 升级时保留技能目录外的个人库，让助手核对旧任务及授权路径，避免新旧任务并行。
 
@@ -37,12 +37,21 @@
 
 ## 桌面只读接口 v1
 
-初始化后可运行以下命令。默认使用当前个人库，也可在子命令前加 `--root 目录`。只读原始条目，含已合并与过期记录，不更新索引、提醒或移动日志。返回值包含 version、api、ok，业务错误含 error 且退出码为 1。
+初始化后可运行以下命令。默认使用当前个人库，也可在子命令前加 `--root 目录`。手册与原记录分开读取，不更新索引、提醒或移动日志。返回值包含 version、api、ok，业务错误含 error 且退出码为 1。
 
 ```sh
 python -B -X utf8 scripts/browse.py --json tree
 python -B -X utf8 scripts/browse.py --json search --text 横屏 --project 相册 --task 排障 --sub 闪退
 python -B -X utf8 scripts/browse.py --json detail --id EXP-demo
+```
+
+手册目录、检索、正文和来源使用以下命令。ready 为 false 表示尚未生成手册。目录 count 为页数，列表 count 为去重会话数，默认高频优先。仅允许读取所选手册页引用的原记录，按手册的 sources 返回值传入 record。
+
+```sh
+python -B -X utf8 scripts/browse.py --json book-tree
+python -B -X utf8 scripts/browse.py --json book-search --text 重连 --task 排障
+python -B -X utf8 scripts/browse.py --json book-detail --id KB-示例
+python -B -X utf8 scripts/browse.py --json book-source --id KB-示例 --record EXP-示例
 ```
 
 ### 待确认接口 v1

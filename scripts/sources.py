@@ -44,46 +44,56 @@ def connect(path):
 def zread(path,session,cfg,override,root):
     import history as h
     raw,cwd,stamp,revert = session
-    require(revert in (None,"null"),"ZCode 会话存在回退，请核对版本并导出文本")
     sid = m.sid_for("zcode-"+str(raw))
     if m.excluded(root,sid):
         return None
-    users,parts,ends = [],[],[]
-    pending = None
-    size = 0
+    users,parts,ends = [],[],h.Ends()
+    pending = False
     with closing(connect(path)) as db:
         for mid,data in db.execute("SELECT id,data FROM message WHERE session_id=? ORDER BY time_created,id",(raw,)):
-            msg = json.loads(data)
-            role = msg["role"]
-            if role not in ("user","assistant"):
+            try:
+                msg = json.loads(data)
+                role = msg["role"]
+            except (TypeError,ValueError,KeyError):
+                ends.bad += 1
                 continue
-            require(not msg.get("error"),"ZCode 会话有失败回合，请提供清理后的文本")
-            if role=="assistant" and msg.get("finish") in ("tool-calls","tool_calls"):
+            if role not in ("user","assistant") or msg.get("finish") in ("tool-calls","tool_calls"):
                 continue
             texts = []
             for (block,) in db.execute("SELECT data FROM part WHERE message_id=? ORDER BY id",(mid,)):
-                part = json.loads(block)
-                if part.get("type")=="text" and not part.get("synthetic") and not part.get("ignored"):
-                    texts.append(part["text"])
+                try:
+                    part = json.loads(block)
+                    if part.get("type")=="text" and not part.get("synthetic") and not part.get("ignored"):
+                        require(isinstance(part.get("text"),str),"文本块类型异常")
+                        texts.append(part["text"])
+                except (TypeError,ValueError,AttributeError):
+                    ends.bad += 1
             text = "\n".join(texts).strip()
-            size += len(text.encode())
-            require(text and size<=h.LIMIT,"ZCode 缺可见文本或会话过大")
-            if role=="user":
-                require(pending is None,"ZCode 同轮多条用户输入")
+            if role=="user" and text:
                 if h.REFUSAL.search(text):
                     m.exclude(root,sid)
                     return None
                 if not users and h.internal(text):
                     return None
+                ends.finish(parts,"unfinished")
                 users.append(text)
-                pending = text
-            else:
-                require(pending and msg.get("finish") in cfg.get("zcode_completed",["stop","end_turn"]),
-                        "ZCode 无法确认回合完成")
-                parts.extend([[str(len(parts)+1),"用户 "+pending],[str(len(parts)+2),"助手 "+text]])
-                ends.append(len(parts))
-                pending = None
-    require(ends and not pending,"ZCode 无完整对话或缺最终答复")
+                parts.append([str(len(parts)+1),"用户 "+text])
+                pending = True
+            elif role=="assistant" and pending:
+                if text:
+                    parts.append([str(len(parts)+1),"助手 "+text])
+                status = msg.get("finish")
+                state = "unfinished"
+                if msg.get("error") or status in ("error","aborted"):
+                    state = "aborted" if status=="aborted" else "error"
+                elif text and status in cfg.get("zcode_completed",["stop","end_turn"]) and revert in (None,"null"):
+                    state = "completed"
+                ends.finish(parts,state,h.error_text(msg.get("error")))
+                pending = False
+    if not users:
+        raise h.EmptySession(ends.bad)
+    ends.finish(parts,"unfinished")
+    ends.states = m.clean(ends.states,cfg)
     day = datetime.fromtimestamp(stamp/1000).date().isoformat()
     return sid,m.project(cfg,cwd,override or (None if cwd else "_global")),day,m.clean(parts,cfg),ends
 
@@ -151,12 +161,16 @@ def start(root,specs=None,interactive=False):
         return 3
     print("历史导入 · 来源 {sources} 个 · 可读会话 {sessions} 个 · 新处理 {done} 个 · "
           "新增条目 {entries} 条 · 跳过 {skipped} · 缺口".format(**report),len(report["errors"]))
+    print("跳过原因 · "+" · ".join(f"{k} {v}" for k,v in report["skip_reasons"].items())+
+          f" · 坏行 {report['bad_lines']} · 已处理或重复 {report['unchanged']}")
     for reason,count in Counter(reason for _,reason in report["errors"]).items():
         print(f"{reason} × {count}")
     if not report["entries"]:
         if report["errors"]:
-            print("零新增。检查路径、会话完成状态及格式，核实内网模型后运行 sources.py resume。"
+            print("零新增。检查路径、权限及编码，核实内网模型后运行 sources.py resume。"
                   "已批准当前内网 GLM 时可加 --interactive。")
+        elif report["skip_reasons"]["空会话"] and not report["sessions"]:
+            print("零新增。没有找到用户输入，请核对会话根目录或导出包含用户消息的文件。")
         elif report["done"]:
             print("零新增。模型未提取到有效事实，请核对脱敏导出与 _inbox/progress 的提取结果。")
         else:
