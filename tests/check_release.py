@@ -26,7 +26,7 @@ for path in root.rglob("*"):
             if re.search(pattern,line):
                 print(rel,n,label)
                 bad += 1
-for folder in (root/"skills").glob("steward-*"):
+for folder in (root/"subskills").glob("steward-*"):
     assert all((folder/f).is_file() for f in ("LICENSE","NOTICE.md")),folder
 print(f"扫描 {files} 个文件，命中 {bad} 处。另需人工核对业务标识和上游版权。")
 sys.exit(int(bool(bad)))

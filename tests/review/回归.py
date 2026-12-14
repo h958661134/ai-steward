@@ -3,8 +3,8 @@ import sys, subprocess, ast, os, json, hashlib, argparse
 from pathlib import Path
 
 root=Path(__file__).resolve().parent
-skills=root.parents[1]/"skills"
-a=skills/"ai-steward"
+a=root.parents[1]
+skills=a/"subskills"
 v=skills/"steward-verify"
 dest=root/"修复结果"
 dest.mkdir(exist_ok=True)
@@ -111,7 +111,7 @@ def matrix():
         check("Proof"+str(k),dict(good,records=[dict(row,evidence=placeholder)]),"未验证")
     print("矩阵 12 组复核，24 组空值和占位断言通过")
 def hashes():
-    return {str(f.relative_to(skills)):sha(f) for f in [a/"scripts/route.py",a/"references/grill-me.md",a/"references/routing.md",v/"scripts/matrix.py",v/"references/matrix.md",v/"SKILL.md"]}
+    return {str(f.relative_to(a)):sha(f) for f in [a/"scripts/route.py",a/"references/grill-me.md",a/"references/routing.md",v/"scripts/matrix.py",v/"references/matrix.md",v/"SKILL.md"]}
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
@@ -125,7 +125,7 @@ if __name__=="__main__":
         matrix()
         score(False)
         for folder in [a,*sorted(skills.glob("steward-*"))]:
-            result=invoke(skills/"skill-factory","lint_skill",folder)
+            result=invoke(a/"deps/skill-factory","lint_skill",folder)
             assert "100/100" in result
             save(folder.name+"-lint.md",result)
         assert before==hashes()

@@ -1,4 +1,0 @@
-{
-  "adapter": "dsh",
-  "argv": ["dsh", "--profile", "headless", "--approval-policy", "never", "--json", "-"]
-}

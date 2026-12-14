@@ -5,8 +5,9 @@ from datetime import date,timedelta
 from urllib.parse import unquote
 
 here = Path(__file__).resolve().parent
-s = here.parents[1]/"skills/ai-steward"
-d = Path(tempfile.mkdtemp(prefix="run-",dir=str(here)))
+s = here.parents[1]
+sandbox = tempfile.TemporaryDirectory(prefix="steward-flow-")
+d = Path(sandbox.name)
 print(d,flush=True)
 exports=d/"exports"
 native=d/"native"
@@ -15,7 +16,7 @@ root=d/"我的经验"
 calls=d/"calls.jsonl"
 for path in [exports,native,home]:
     path.mkdir()
-env = dict(os.environ,USERPROFILE=str(home),AI_STEWARD_HOME=str(home),DSH_HOME=str(d),
+env = dict(os.environ,USERPROFILE=str(home),AI_STEWARD_HOME=str(home),
            CALLS=str(calls),PYTHONDONTWRITEBYTECODE="1")
 env.pop("DSH_SESSION_ID",None)
 def run(script,*args,fail=False,code=0):
@@ -40,7 +41,7 @@ def ago(n):
 run("memory","init",root)
 conf=root/"_config.json"
 cfg=obj(conf)
-cfg.update(aliases={"Apollo":"星舟"},sessions=str(native),exports=[str(exports)],batch_size=3,
+cfg.update(aliases={"Apollo":"星舟"},sources=[dict(kind="dsh",path=str(native)),dict(kind="export",path=str(exports))],batch_size=3,
            command=[sys.executable,"-X","utf8",str(here/"mock.py")],top_k=2)
 put(conf,cfg)
 projects="星舟 星舟 星舟 晴空 晴空 晴空 木星 木星 木星 星舟 晴空 木星 星舟 晴空 木星 星舟 晴空 木星 星舟 星舟".split()
@@ -108,7 +109,7 @@ assert handoff["next"]=="H" and handoff["skill"]=="steward-handoff",handoff
 card=d/"handoff.md"
 put(d/"card.json",dict(project="星舟",title="解决闪退",tags=["质量","性能"],source="sid18#P3",
     evidence=["单号:BUG-18"],版本="B7",已确认=f"修复闪退 demo{chr(64)}example.invalid",验证范围="手机",未决项="无",下一步="补测平板"))
-run("../../steward-handoff/scripts/card",d/"card.json",card)
+run("../subskills/steward-handoff/scripts/card",d/"card.json",card)
 assert "补充" in run("memory","archive",card)
 assert "新增 0" in run("memory","archive",card)
 assert "demo@" not in "".join(read(root/r["path"]) for r in listing())
@@ -145,9 +146,13 @@ for p in [folder/"草稿.md",folder/"证据包.md",root/"INDEX.md",*root.glob("p
 for line in read(folder/"草稿.md").splitlines():
     if line.startswith("-"):
         assert "](" in line and line.endswith("。"),line
-for target in ("windows","cron"):
-    run("schedule","install","--preview","--system",target)
-    run("schedule","remove","--preview","--system",target)
+assert not (s/"scripts/schedule.py").exists()
+before=listing()
+repeat=json.loads(run("curate","run","--root",root))
+assert repeat["scan"]["done"]==0 and repeat["merge"]["batch"]==res["merge"]["batch"]
+assert listing()==before
+events=[json.loads(x) for x in read(root/"_inbox/curate.jsonl").splitlines()]
+assert len(events)==2 and [x["status"] for x in events]==["ok","ok"]
 batch=res["merge"]["batch"]
 temp=root/next(r["path"] for r in listing() if r["type"]=="流程" and r["project"]=="星舟")
 original=read(temp)
@@ -194,5 +199,5 @@ run("memory","archive",extra,code=1)
 assert not (root/"outside").exists()
 run("memory","reviewed","ai-steward")
 assert obj(root/"_inbox/proposals.json")==[]
-assert read(s/"scripts/skill_metrics.py")==read(s.parent/"skill-factory/scripts/skill_metrics.py")
+assert read(s/"scripts/skill_metrics.py")==read(s/"deps/skill-factory/scripts/skill_metrics.py")
 print("PASS",str(d),len(listing()),"rows after merges",len(risk.splitlines())-2,"alerts",pack)

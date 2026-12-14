@@ -3,8 +3,7 @@
 from pathlib import Path
 import os,json,sys,subprocess,uuid
 base=Path(__file__).resolve().parent
-skills=base.parents[1]/'skills'
-ai=skills/'ai-steward'
+ai=base.parents[1]
 sys.path.insert(0,str(ai/'scripts'))
 import route
 

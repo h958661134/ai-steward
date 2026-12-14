@@ -34,9 +34,9 @@ def routing():
 
 def checks():
     count=0
-    for f in sorted((root/"skills").iterdir()):
+    for f in [root,*sorted((root/"subskills").iterdir()),*sorted((root/"deps").iterdir())]:
         if f.is_dir() and (f/"SKILL.md").is_file():
-            assert "100/100" in run("skills/skill-factory/scripts/lint_skill.py",f)
+            assert "100/100" in run("deps/skill-factory/scripts/lint_skill.py",f)
             count+=1
     assert count==9
     return "9 个技能 lint 100/100"
@@ -58,16 +58,15 @@ if __name__=="__main__":
     if not __debug__:
         sys.exit("请勿以优化模式跳过断言")
     with tempfile.TemporaryDirectory(prefix="steward-") as folder:
-        root=Path(folder)
-        for name in ("skills","tests"):
-            shutil.copytree(repo/name,root/name,ignore=shutil.ignore_patterns(
+        root=Path(folder)/".agents/skills/ai-steward"
+        shutil.copytree(repo,root,ignore=shutil.ignore_patterns(".git",".skill-metrics",
                 "__pycache__","run-*","修复结果","store","colleague-store","metrics","日志","报告","skill素材","run"))
-        env=dict(os.environ,AI_STEWARD_HOME=str(root/"home"),DSH_HOME=str(root/"dsh"),
+        env=dict(os.environ,AI_STEWARD_HOME=str(Path(folder)/"home"),
                  PYTHONUTF8="1",PYTHONDONTWRITEBYTECODE="1")
         for name in ("STEWARD_INTERNAL","DSH_SESSION_ID","PYTHONOPTIMIZE"):
             env.pop(name,None)
         with ThreadPoolExecutor(max_workers=3) as pool:
             list(pool.map(tests,["legacy","tests/route/regression.py","review","tests/flow/test.py",
-                "skills/ai-steward/evals/test_digest.py","skills/ai-steward/evals/test_archive.py",
-                "skills/ai-steward/evals/test_v21.py","checks"]))
+                "evals/test_digest.py","evals/test_archive.py",
+                "evals/test_v21.py","evals/test_v22.py","checks"]))
     print("全部离线回归通过")

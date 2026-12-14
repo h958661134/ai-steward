@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-SKILL = HERE.parents[1] / "skills" / "ai-steward"
+SKILL = HERE.parents[1]
 STORE = HERE / "store"
 LOGDIR = HERE / "日志"
 import fixtures as fx  # noqa: E402
@@ -172,7 +172,7 @@ def phase2():
     tid = re.search(r"模板 (T\d+)「[^」]*」同类提问", log.run("steward.py", "status", show=False)).group(1)
     log.run("steward.py", "skill-material", "--template", tid, "--out", HERE / "skill素材")
     log.f.write("```text\n{}```\n\n".format((HERE / "skill素材" / "访谈素材.md").read_text(encoding="utf-8")))
-    log.h("## 定时任务用的安静扫描")
+    log.h("## 旧版模板摘要扫描")
     log.run("maintain.py", "scan", "--quiet")
     log.h("## 月报")
     log.run("report.py", "--month", "2026-11", "--out", HERE / "报告")
