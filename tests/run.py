@@ -68,5 +68,5 @@ if __name__=="__main__":
         with ThreadPoolExecutor(max_workers=3) as pool:
             list(pool.map(tests,["legacy","tests/route/regression.py","review","tests/flow/test.py",
                 "evals/test_digest.py","evals/test_archive.py",
-                "evals/test_v21.py","evals/test_v22.py","evals/test_browse.py","checks"]))
+                "evals/test_v21.py","evals/test_v22.py","evals/test_browse.py","evals/test_review.py","checks"]))
     print("全部离线回归通过")

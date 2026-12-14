@@ -41,6 +41,10 @@ python -B -X utf8 scripts/browse.py --json search --text 横屏 --project 相册
 python -B -X utf8 scripts/browse.py --json detail --id EXP-demo
 ```
 
+### 待确认接口 v1
+
+`python -B -X utf8 scripts/review.py pending` 仅读取已有合并提案和目录计划。逐组核对完整原文、合并稿和目录变更。确认后用同一入口执行 `accept` 或 `reject`（整批合并），或 `apply`（目录计划），传入 `--batch` 与 `--library` 两个返回值。仅对当前库生效。STALE 表示必须重新核对，写入异常先查现场，不自动重试。
+
 ## 部署边界与第三方许可
 
 内网 dsh 版本、无头 GLM 路由与权限、ZCode 表结构、压缩支持、结束事件及定时权限需在本机核实。[部署说明](references/deployment.md)列出核验方法。历史和个人库只在授权环境保存，切勿提交。
