@@ -1,0 +1,27 @@
+{
+  "items": [
+    "R1-横屏保留标题"
+  ],
+  "builds": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "devices": [
+    "手机A"
+  ],
+  "since": "2026-10-01T09:00:00+08:00",
+  "records": [
+    {
+      "item": "R1-横屏保留标题",
+      "build": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "device": "手机A",
+      "command": "已授权用例组 R1",
+      "time": "2026-10-01T09:03:00+08:00",
+      "exit": true,
+      "assertion": "已转横屏，标题应为相册，实测相册",
+      "evidence": "运行007#观察点3",
+      "backend": "native",
+      "checked": true,
+      "status": "PASS"
+    }
+  ]
+}

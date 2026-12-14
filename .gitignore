@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.skill-metrics/
+tests/v1/store/
+tests/v1/metrics/
+tests/v1/日志/
+tests/v1/报告/
+tests/v1/团队模板包.*
+tests/v1/colleague-store/
+tests/v1/skill素材/
+tests/flow/run-*/
+tests/review/修复结果/
+tests/route/run/

@@ -1,0 +1,1 @@
+{"ref":"feedback-01","input":"系统清掉进程再打开仍显示草稿","actual":"只做前后台切换","feedback":"这里错了，应该标注恢复，重建进程后对照草稿内容","failure_type":"隐含维度漏判","rules":{"must":["恢复"]}}

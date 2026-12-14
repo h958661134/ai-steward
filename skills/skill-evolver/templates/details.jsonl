@@ -1,0 +1,2 @@
+{"source":"usage","ref":"替换成待补清单编号","input":"系统外观切到夜间后图标可辨","actual":"仅检查图标存在","expected":"补深色维度并切换后核对可辨性","failure_type":"隐含维度漏判"}
+{"source":"eval","ref":"demo/T05","input":"桌面小组件点开直达详情","actual":"只检查打开详情页","expected":"补卡片维度，从组件点击核对直达目标","failure_type":"隐含维度漏判"}
