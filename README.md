@@ -1,4 +1,4 @@
-# AI 管家 v2.2
+# AI 管家 v2.3
 
 给鸿蒙研发人员的个人 AI 工作台，先问清任务，收尾自动记住已核实的做法，下次按代码仓找回经验、验证结果和待办。
 
@@ -30,6 +30,16 @@
 首次接入确认具体命令和范围。日常管理决定目录顺序和阈值、隐私与留存范围、白盒维度，审批拆并计划与自进化提案。任务有歧义时集中问一次，附推荐答案。归档、去重、重建索引和已授权的续扫自动完成。
 
 推荐每天整理一次，无可用调度工具时可按[整理入口](references/schedule.md)手动运行。
+
+## 桌面只读接口 v1
+
+初始化后可运行以下命令。默认使用当前个人库，也可在子命令前加 `--root 目录`。只读原始条目，含已合并与过期记录，不更新索引、提醒或移动日志。返回值包含 version、api、ok，业务错误含 error 且退出码为 1。
+
+```sh
+python -B -X utf8 scripts/browse.py --json tree
+python -B -X utf8 scripts/browse.py --json search --text 横屏 --project 相册 --task 排障 --sub 闪退
+python -B -X utf8 scripts/browse.py --json detail --id EXP-demo
+```
 
 ## 部署边界与第三方许可
 

@@ -209,6 +209,10 @@ def target(root,r):
 def rows(root):
     import layout
     layout.recover(root)
+    return read_rows(root)
+
+
+def read_rows(root):
     found = {}
     for parent in (root/"_global", root/"projects"):
         for path in sorted(parent.rglob("*.md")):
@@ -430,7 +434,7 @@ def log_work(root, work, accepted):
     started = st.parse_time(draft["start"])
     minutes = max(0,(st.now()-started).total_seconds()/60)
     subprocess.run([sys.executable,"-B","-X","utf8",str(SKILL/"scripts/skill_metrics.py"),
-                    "--dir",str(root/".skill-metrics"),"log","--skill-version","2.2",
+                    "--dir",str(root/".skill-metrics"),"log","--skill-version","2.3",
                     "--minutes",str(round(minutes,2)),"--outputs","1","--accepted",accepted,
                     "--no-user-id"],check=True,stdout=subprocess.DEVNULL)
 
