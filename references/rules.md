@@ -4,7 +4,7 @@
 
 先按 schedule.md 和 deployment.md 只读探测，列出已核实的候选路径、命令及权限。先从已授权配置填空。不重问已有规则。缺少时给一条可短答的建议，每项写出默认值。
 
-> 推荐个人库放主目录下的 steward-data，以代码仓优先、少于 2 条收拢、默认白盒维度。推荐从零开始，不读取旧会话。允许回填哪些本人获准留存的来源？D 为 dsh，Z 为 ZCode，E 为其他对话导出目录，T 为清理后的 TXT 或 Markdown。可回“默认”或“任务优先，3 条，D 和 T，文本在……”。建议启用本机每日整理，仅处理已授权来源。
+> 推荐个人库放主目录下的 steward-data，以代码仓优先、少于 2 条收拢、默认白盒维度。默认不读取旧会话。选历史即在本轮提取、生成手册与本地原文件链接，不改原条目。请一起选择核实过的内网 GLM 处理方式（当前会话或无头命令）。允许回填哪些本人获准留存的来源？D 为 dsh，Z 为 ZCode，E 为其他对话导出目录，T 为清理后的 TXT 或 Markdown。可回“默认”或“任务优先，3 条，D 和 T，文本在……”。建议启用本机每日整理，仅处理已授权来源。
 
 - 人决定目录顺序、合并阈值、隐私与留存范围（含授权来源、定时处理边界）、白盒维度。授权不明就从零开始。推荐默认维度，用户另给口径时只改个人库的 自评/维度.json。路径必须在私人可写目录内。不得要求用户自己总结历史或逐条确认分类。
 - 定时、hook、历史范围与命令在首次配置或变更前按探测结果一次确认，未经确认不开启。业务审批另有两类计划。第一类是目录拆并和内容合并。推荐只合并条件和结论一致的记录，冲突保持分开。第二类是自进化提案。推荐先看失败案例和回归差异，未经采纳和人审不改原技能。问用户时一律带推荐答案与依据。真实执行授权和任务所缺事实仍按 G 处理，不能用管理偏好绕过。
@@ -12,9 +12,9 @@
 
 ## 连接与导入
 
-在 ai-steward 下运行。先用 `python -X utf8 scripts/memory.py init "ROOT" --source none` 建库，已有库只连接，不传 --source none 清除既有选择。按回答设置 ROOT/_config.json 的 layout（默认 repo-first，备选 task-first）、min_items（正整数，默认 2）。在部署核验通过前不打开 headless_verified。
+在 ai-steward 下运行。仅在未选历史的新库用 `python -X utf8 scripts/memory.py init "ROOT" --source none` 建库，已有库只连接，不传 --source none 清除既有选择。按回答设置 ROOT/_config.json 的 layout（默认 repo-first，备选 task-first）、min_items（正整数，默认 2）。在部署核验通过前不打开 headless_verified。
 
-- 确认实际路径和授权后，选多少来源传多少次 --source，重复 init 以本轮完整授权清单替换旧来源。示例 `python -X utf8 scripts/memory.py init "ROOT" --source "dsh=会话根" --source "zcode=数据库副本" --source "export=导出目录" --source "text=已清理文件或目录"`。所有路径换成真实绝对路径。只有获准历史可进入扫描路径。none 关闭补扫，不删除已有记录。
+- 确认后立即按 [手册流程](handbook.md) 在本轮执行。选多少来源传多少次 --source，重复 init 以本轮完整授权清单替换旧来源。示例 `python -X utf8 scripts/memory.py init "ROOT" --source "dsh=会话根" --source "zcode=数据库副本" --source "export=导出目录" --source "text=已清理文件或目录"`。所有路径换成真实绝对路径。只有获准历史可进入扫描路径。none 关闭补扫，不删除已有记录。
 - 先在所有来源中筛出拒绝留存和重复会话，再按来源顺序逐个读取完整会话。每批只报一行。每个片段立即保存提取结果，全部片段齐全才提交该会话。中断、配置未核实或读取失败时，检查 _inbox/import.json 和 scan.json，修复后用 `python -X utf8 scripts/sources.py resume`。进度文件反映本次运行，跨次依据 progress、cursors 和 sessions 恢复。归档不完整必须报数，不能说全部成功。
 - export 支持已清理的 TXT、Markdown、dsh 根层 ZIP 和会话 JSONL，其他格式先离线转成带头的文本。text 仅取 TXT、Markdown。来源格式和启用条件见 deployment.md。新增适配器只需在 scripts/sources.py 注册一个生成器，返回 Source(原文件,唯一标签,读取函数)。读取函数接收项目覆盖和库根，先排除拒绝与内部任务，再返回会话号、仓库、日期、脱敏的编号文字对、各轮结束偏移。异常必须上报。无需改写调度、提取和去重逻辑。
 

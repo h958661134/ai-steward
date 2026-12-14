@@ -73,6 +73,7 @@ class Installation(unittest.TestCase):
         self.assertEqual([x["status"] for x in self.logs()],["incomplete","ok","ok"])
         self.assertEqual(len(self.index()),1)
         self.assertTrue(load(self.root/"_inbox/import.json")["complete"])
+        self.assertTrue((self.root/"总览.md").is_file())
         self.assertNotIn("BUG-10",str(self.logs()))
 
     def test_interrupt_and_restore_links(self):

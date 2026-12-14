@@ -106,7 +106,7 @@ class V21(unittest.TestCase):
         self.assertEqual(load(state)["skipped"],4)
         calls=self.calls.read_text(encoding="utf8")
         self.assertNotIn("PRIVATE",calls)
-        self.assertEqual(len(calls.splitlines()),4)
+        self.assertEqual(sum("lines" in json.loads(line)["data"][0] for line in calls.splitlines()),4)
         self.assertEqual(len(self.index()),4)
         self.mem("init",self.root,"--source","none")
         self.assertEqual(load(self.cfg)["sources"],[])

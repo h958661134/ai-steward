@@ -254,7 +254,25 @@ def read(path, cfg, override=None, root=None):
     return sid,p,day,m.clean([list(pair) for pair in parts],cfg),ends
 
 
+class AwaitReply(Exception):
+    """前台 GLM 由同一轮助手继续处理，未完成时不写会话回执。"""
+
+
 def invoke(cfg, instruction, data):
+    if "_foreground" in cfg:
+        # 仅由本次命令行显式传入 Path，不接受配置文件指定输出路径。
+        folder = cfg["_foreground"]
+        require(isinstance(folder,Path) and folder.resolve()==folder,"前台回复路径异常")
+        payload = dict(marker=MARK,instruction=instruction,data=data)
+        reply = folder/(m.key(payload)+".json")
+        require(reply.resolve()==reply,"禁止链接回复")
+        if not reply.is_file():
+            folder.mkdir(exist_ok=True,parents=True)
+            print(m.dump(dict(reply=str(reply),request=payload)),flush=True)
+            raise AwaitReply()
+        result = st.read_json(reply)
+        reply.unlink()
+        return m.clean(result,cfg)
     require(cfg["headless_verified"] is True, "未核实内网无头路由，已保留待办")
     argv = cfg["command"]
     require(isinstance(argv,list) and argv and all(isinstance(x,str) and x for x in argv),
@@ -313,7 +331,7 @@ def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None):
     authorized = m.key(cfg.get("sources",[]))
     if paths is None:
         paths = sources.configured(cfg)
-    report = dict(done=0,skipped=0,errors=[],hints=[])
+    report = dict(sources=len(paths),sessions=0,entries=0,done=0,skipped=0,errors=[],hints=[])
     queue, sessions, selected = [], [], {}
     # 先筛出同一会话的最长完整副本，拒绝留存先于任何模型调用。
     progress = root/m.INBOX/"cursors"
@@ -330,6 +348,8 @@ def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None):
             active = [job for job in queue if not m.excluded(root,job[2])]
             if active:
                 batch(root,cfg,active)
+        except AwaitReply:
+            raise
         except Exception as exc:
             error(queue[0][1],exc)
         batches += 1
@@ -378,6 +398,7 @@ def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None):
                     error(path,ValueError("来源没有可识别的会话，请检查类型或导出格式"))
             except Exception as exc:
                 error(path,exc)
+        report["sessions"] = len(selected)
         consumed = m.consumed(root)
         last = None
         for sid,(source,stamp,count,number) in sorted(selected.items(),key=lambda x:x[1][3]):
@@ -419,6 +440,8 @@ def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None):
                     if len(queue)>=limit:
                         flush()
                 sessions.append((sid,p,day,files,cursor,count,stamp,[n for n,_ in fresh],previous))
+            except AwaitReply:
+                raise
             except Exception as exc:
                 error(source,exc)
         if queue:
@@ -444,7 +467,11 @@ def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None):
                     if previous != latest.get(m.key(sid),set()):
                         raise ValueError("扫描时有新收尾，请重新补扫")
                     data["processed"] = segments
-                    msg = m.commit(root,cfg,sid,p,day,data,False)
+                    msg = m.commit(root,cfg,sid,p,day,data,False,report)
+                    if msg.startswith("已归档"):
+                        session = sid if m.clean(sid,cfg)==sid else m.key(sid)
+                        m.save(root/m.INBOX/"origins"/(m.key(session)+".json"),
+                               dict(path=str(selected[sid][0].path.resolve())))
                     m.save(cursor,dict(turns=count,prefix=stamp))
                     report["done" if msg.startswith("已归档") else "skipped"] += 1
                     if "补充" in msg:

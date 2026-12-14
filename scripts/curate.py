@@ -154,6 +154,11 @@ def run(root,cfg):
             with m.lock(root):
                 data,stale = prepare(root,cfg)
             summary = dict(scan=report,stale=stale,clusters=len(data),merge=propose(root,cfg,data))
+            imported = st.read_json(root/m.INBOX/"import.json",{})
+            if cfg.get("headless_verified") is True and ((root/m.INBOX/"handbook-files.json").exists()
+                    or (imported.get("entries") and imported.get("authorization")==m.key(cfg.get("sources",[])))):
+                import handbook
+                summary["handbook"] = handbook.build(root,cfg)
             m.save(root/m.INBOX/"last-run.json",summary)
             errors = len(report["errors"])+len(summary["merge"]["errors"])
             event.update(status="incomplete" if errors else "ok",errors=errors,

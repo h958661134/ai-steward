@@ -30,6 +30,16 @@ def fake():
         print(json.dumps(request,ensure_ascii=False),file=f)
     out = []
     for job in request["data"]:
+        if "draft" in job:
+            out.append(dict(key=job["key"],same=True,reason="均由恢复时重复追加导致"))
+            continue
+        if "items" in job:
+            page = dict(ids=[x["id"] for x in job["items"]],repo="星舟相册",task="排障",topic="离线同步",
+                        slug="重连-列表重复",title="重连后列表重复",summary="按主键覆盖重放记录。",
+                        trigger="断网后恢复连接",cause="重复追加",steps=["按主键合并"],verify="对比主键数",
+                        pitfall="不能仅比较标题",scope="离线列表")
+            out.append(dict(key=job["key"],pages=[page]))
+            continue
         entries = []
         for n,text in job["lines"]:
             for proof in re.findall("BUG-[0-9]+",text):
