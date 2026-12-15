@@ -129,6 +129,7 @@ def configured(cfg):
 
 def start(root,specs=None,interactive=False,general=False):
     import handbook
+    import catalog
     import subprocess
     from collections import Counter
     import history as h
@@ -152,12 +153,17 @@ def start(root,specs=None,interactive=False,general=False):
         return 0
     def progress(n,total,failures):
         print(f"第 {n} 批 · 累计处理 {total} 个片段 · 缺口 {failures}",flush=True)
+    migrating = False
+    if general:
+        with m.lock(root):
+            migrating = bool(catalog.begin_model(root,"general"))
     if interactive:
         cfg["_foreground"] = root/m.INBOX/"replies"
     try:
-        report = h.scan(root,cfg,history=True,progress_cb=progress,general=general)
+        report = h.scan(root,cfg,history=True,progress_cb=progress,general=general,migrating=migrating)
     except h.AwaitReply:
-        print("前台提取未完成，按 reply 写入结果后立即运行 sources.py resume --interactive")
+        action = "rescan --general" if general else "resume"
+        print(f"前台提取未完成，按 reply 写入结果后立即运行 sources.py {action} --interactive")
         return 3
     print("历史导入 · 来源 {sources} 个 · 可读会话 {sessions} 个 · 新处理 {done} 个 · "
           "新增条目 {entries} 条 · 跳过 {skipped} · 缺口".format(**report),len(report["errors"]))
@@ -175,6 +181,16 @@ def start(root,specs=None,interactive=False,general=False):
             print("零新增。模型未提取到有效事实，请核对脱敏导出与 _inbox/progress 的提取结果。")
         else:
             print("零新增。会话已处理或已排除，请核对授权目录与回执，勿清除排除标记。")
+    if migrating:
+        if report["errors"]:
+            print("通用补提未完成，请用 sources.py rescan --general 续跑。")
+            return 1
+        with m.lock(root):
+            catalog.finish_model(root,"general")
+            # 复用刚补提的原件，在登记的下一步统一对齐，避免连做两次手册。
+            if "rebuild" in catalog.library_state(root).get("pending",{}):
+                print("通用补提已完成，手册待重建，请接续 handbook.py rebuild。")
+                return 0
     book = handbook.summary([],[])
     try:
         if st.read_json(root/m.INBOX/"index.json",[]):

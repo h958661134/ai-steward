@@ -37,7 +37,7 @@ def fixture(folder):
 
 
 def classify(title):
-    return "图像恢复" if title in TITLES else title
+    return "图像恢复" if title in TITLES or title=="本轮 BUG-01" else title
 
 
 def respond(job,instruction,old=None):
@@ -193,15 +193,55 @@ class V25(unittest.TestCase):
         self.arc("example",[base.item()])
         config = self.root/"_配置/分类.json"
         config.unlink()
+        library = config.with_name("库.json")
+        self.assertEqual(load(library)["version"],"2.5.0")
+        library.unlink()
         old = self.query("upgrade","--check")
         self.assertEqual((old["skill"],old["library"]),("2.5.0","2.4"))
         self.assertEqual([s["kind"] for s in old["pending"]],["script","model"])
         self.assertFalse(config.exists())
+        self.assertFalse(library.exists())
+        self.mem("defer-upgrade","2.5.0")
+        self.assertEqual(load(library)["dismissed"],old["skill"])
+        self.assertEqual(self.query("upgrade","--check"),old)
         result = self.query("upgrade","--apply")
         self.assertTrue((self.root/result["done"][0]["backup"]).is_file())
         self.assertEqual([s["kind"] for s in result["remaining"]],["model"])
+        self.assertEqual(load(library)["version"],"2.5.0")
+        snapshot = {p:p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         self.assertFalse(self.query("upgrade","--apply")["done"])
+        self.assertEqual(snapshot,{p:p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
         self.assertFalse(self.calls.exists())
+
+    def test_migration_resume(self):
+        src = self.d/"旧来源.txt"
+        src.write_text("Session-ID: prior\nProject: 星舟相册\n用户：上库前要做什么\n助手：BUG-01",encoding="utf8")
+        self.mem("init",self.root,"--source","text="+str(src))
+        inbox = self.root/"_inbox"
+        cursor = inbox/"cursors"/(m.key("prior")+".json")
+        save(cursor,{k:v for k,v in load(cursor).items() if k!="scoped"})
+        (inbox/"handbook-report.json").unlink()
+        (self.root/"_配置/库.json").unlink()
+        page = self.query("pages")["pages"][0]
+        target = "工程/星舟相册/验证/检查"
+        self.query("page","move",page["id"],"--to",target)
+        old = self.query("upgrade","--check")
+        self.assertEqual([s["id"] for s in old["pending"]],["catalog","general","rebuild"])
+        cfg = load(self.cfg)
+        self.query("upgrade","--apply")
+        self.assertEqual(load(self.cfg),cfg)
+        self.assertEqual(self.query("page","show",page["id"])["entry"]["path"],target)
+        save(self.cfg,dict(cfg,headless_verified=False))
+        self.cli("sources","rescan","--general",code=1)
+        self.assertEqual(len(self.query("upgrade","--check")["pending"]),2)
+        save(self.cfg,dict(cfg,command=[sys.executable,"-B","-X","utf8",str(Path(__file__).resolve()),"--mock"]))
+        self.cli("sources","rescan","--general")
+        self.assertEqual([s["id"] for s in self.query("upgrade","--check")["pending"]],["rebuild"])
+        self.assertEqual(len(self.index()),2)
+        self.cli("handbook","rebuild")
+        self.assertEqual(self.query("page","show",page["id"])["entry"]["path"],target)
+        self.assertFalse(self.query("upgrade","--check")["pending"])
+        self.assertEqual(len(list((inbox/"backups").glob("*.zip"))),3)
 
     def test_general_only(self):
         src = self.d/"旧版会话.txt"
@@ -218,6 +258,16 @@ class V25(unittest.TestCase):
         calls = self.calls.read_bytes()
         self.assertIn("新增条目 0 条",self.cli("sources","rescan","--general"))
         self.assertEqual(self.calls.read_bytes(),calls)
+
+    def test_private_paths(self):
+        with self.assertRaises(ValueError):
+            m.st.home_dir(SKILL/"个人信息")
+        with self.assertRaises(ValueError):
+            m.config(SKILL/"个人库")
+        self.env.update(USERPROFILE=str(self.d),HOME=str(self.d))
+        self.cli("skill_metrics","log","--minutes","2","--outputs","1","--no-user-id")
+        self.assertTrue((self.d/".skill-metrics"/SKILL.name/"usage.jsonl").is_file())
+        self.cli("skill_metrics","--dir",SKILL/"日志","log","--minutes","2","--outputs","1","--no-user-id",code=2)
 
     def test_protocol(self):
         cfg = load(self.cfg)

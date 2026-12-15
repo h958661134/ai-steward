@@ -11,8 +11,8 @@ from time import sleep
 from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-METRICS_VERSION = "2.0.1"
-CONTENT_SHA256 = "4bac45baa4aec833a3e2ce4f0fb79b1a01a77e72e1e6732d3a66cae96f1afb19"
+METRICS_VERSION = "2.0.2"
+CONTENT_SHA256 = "62b92b2b03487c5590a74f4b528b415b1b895cbc7f9ce80cf62827e75ad72d3f"
 SCHEMA_VERSION = 2
 
 
@@ -200,8 +200,8 @@ def prepare_log(args):
 
 def main():
     parser = argparse.ArgumentParser(description="在本地追加记录或打印 Markdown 汇总（--help 查看参数）")
-    parser.add_argument("--dir", type=Path, default=ROOT / ".skill-metrics",
-                        help="日志目录，默认在技能根目录下，放在子命令前")
+    parser.add_argument("--dir", type=Path, default=Path.home() / ".skill-metrics" / ROOT.name,
+                        help="日志目录，默认在用户主目录的 .skill-metrics/技能名 下，放在子命令前")
     commands = parser.add_subparsers(dest="action", required=True, title="子命令")
     log = commands.add_parser("log", help="追加一次使用")
     log.add_argument("--minutes", type=float, required=True, help="实际分钟数，含核对和返工")
@@ -226,7 +226,12 @@ def main():
     commands.add_parser("eval-summary", help="按批次汇总人工评测")
     args = parser.parse_args()
     evaluation = args.action.startswith("eval")
-    path = args.dir / ("eval.jsonl" if evaluation else "usage.jsonl")
+    path = args.dir.expanduser().resolve() / ("eval.jsonl" if evaluation else "usage.jsonl")
+    install = ROOT
+    if ROOT.parent.name in ("deps","subskills") and (ROOT.parent.parent/"scripts/steward.py").is_file():
+        install = ROOT.parent.parent
+    if not args.action.endswith("summary") and install in path.resolve().parents:
+        parser.error("请将个人度量日志写到技能目录外")
     try:
         if args.action.endswith("summary"):
             report = eval_table if evaluation else usage_table

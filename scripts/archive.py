@@ -57,7 +57,7 @@ def log_metrics(home, cfg, draft, choice, at):
         return "未记录用时：草稿缺开始时间"
     minutes = round(max((at - start).total_seconds(), 0) / 60, 1)
     path = Path(cfg["metrics_dir"]) if cfg.get("metrics_dir") else home / ".skill-metrics"
-    st.append_jsonl(path / "usage.jsonl", {"skill": "ai-steward", "minutes": minutes, "outputs": 1,
+    st.append_jsonl(st.private_path(path) / "usage.jsonl", {"skill": "ai-steward", "minutes": minutes, "outputs": 1,
                                            "accepted": "否" if choice == "放弃" else "是",
                                            "baseline": cfg.get("baseline_minutes"), "time": st.stamp(at)})
     return "已记用时 {} 分钟到 {}".format(minutes, path / "usage.jsonl")

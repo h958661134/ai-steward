@@ -388,7 +388,7 @@ def build(root,cfg,rebuild=False):
     with m.lock(root,"handbook"):
         with m.lock(root):
             if rebuild:
-                print("迁移备份",backup(root))
+                print("迁移备份",catalog.begin_model(root,"rebuild") or backup(root))
             layout.recover(root)
             if any((root/d).exists() for d in ("projects","_global")):
                 m.indexes(root)
@@ -410,6 +410,9 @@ def build(root,cfg,rebuild=False):
             if not pages and not errors:
                 data["reasons"].append("没有可归档的有效来源，请核对排除标记和原始记录")
             m.save(root/m.INBOX/"handbook-report.json",data)
+            if rebuild and not errors:
+                require({i for page in pages for i in page["ids"]}==rows.keys(),"手册来源未覆盖，请续跑重建")
+                catalog.finish_model(root,"rebuild")
             return data
 
 

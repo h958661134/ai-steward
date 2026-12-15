@@ -13,6 +13,7 @@ RELEASES = {
     "1.0.0": "b226f3e5bfc58bcb1a22e9bb5845626b7a4962a379bf79c10d58c1ea77e9a1f9",
     "2.0.0": "4025161196a92eb1e983146e56db63dd871008e6c08e512c4e5112cd2c2ee175",
     "2.0.1": "4bac45baa4aec833a3e2ce4f0fb79b1a01a77e72e1e6732d3a66cae96f1afb19",
+    "2.0.2": "62b92b2b03487c5590a74f4b528b415b1b895cbc7f9ce80cf62827e75ad72d3f",
 }
 CURRENT = list(RELEASES)[-1]
 HASH = re.compile(rb'^CONTENT_SHA256 = "([0-9a-f]{64})"$', re.M)

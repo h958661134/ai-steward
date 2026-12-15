@@ -20,9 +20,10 @@ def run(*args):
 
 
 def legacy():
+    target = Path(folder)/"v1"
     for phase in ("phase1","phase2"):
-        run("tests/v1/run.py",phase)
-    records=[json.loads(x) for x in (root/"tests/v1/store/records.jsonl").read_text(encoding="utf8").splitlines()]
+        run("tests/v1/run.py",phase,target)
+    records=[json.loads(x) for x in (target/"store/records.jsonl").read_text(encoding="utf8").splitlines()]
     assert len(records)==len({r["id"] for r in records})==30
     assert [sum(bool(x[k]) for x in records) for k in ("clarify_rounds","template_id")]==[6,4]
     return "v1 30/30，澄清 6，复用 4"

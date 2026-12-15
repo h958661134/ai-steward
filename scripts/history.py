@@ -518,7 +518,7 @@ def store_fragment(cfg,job,path,sid,result):
     m.save(path,result)
 
 
-def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None,general=False):
+def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None,general=False,migrating=False):
     import sources
     auto = paths is None and not history
     authorized = m.key(cfg.get("sources",[]))
@@ -643,7 +643,15 @@ def scan(root,cfg,paths=None,project=None,history=False,progress_cb=None,general
                 if general:
                     original = st.read_json(root/m.INBOX/"cursors"/cursor.name,{})
                     count = min(count,original.get("turns",0))
-                    if not count or m.key(sid) in undone or original.get("undone") or original.get("prefix")!=m.key(parts[:ends[count-1]]):
+                    if not count or m.key(sid) in undone or original.get("undone") or (migrating and original.get("scoped")):
+                        report["unchanged"] += 1
+                        continue
+                    if original.get("prefix")!=m.key(parts[:ends[count-1]]):
+                        if migrating:
+                            error(source,ValueError("旧会话前缀已变化，请核对授权副本后续跑"))
+                        report["unchanged"] += 1
+                        continue
+                    if covered>=count:
                         report["unchanged"] += 1
                         continue
                     parts = parts[:ends[count-1]]

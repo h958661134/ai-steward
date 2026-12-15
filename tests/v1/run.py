@@ -3,14 +3,14 @@
 用法：python -X utf8 run.py phase1 | phase2"""
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-HERE = Path(__file__).resolve().parent
-SKILL = HERE.parents[1]
+SKILL = Path(__file__).resolve().parents[2]
+# 两阶段共享独立输出目录。禁止清理或覆盖调用者已有的数据。
+HERE = Path(sys.argv[2]).resolve() if len(sys.argv)>2 else SKILL.parent/"ai-steward-v1-test"
 STORE = HERE / "store"
 LOGDIR = HERE / "日志"
 import fixtures as fx  # noqa: E402
@@ -127,10 +127,7 @@ def process(log, item, verbose):
 
 
 def phase1():
-    if STORE.exists():
-        shutil.rmtree(str(STORE))
-    if (HERE / "metrics").exists():
-        shutil.rmtree(str(HERE / "metrics"))
+    HERE.mkdir(parents=True,exist_ok=False)
     log = Log("阶段1-归档与扫描.md")
     log.h("# 阶段 1：11 月 20 条提问 → 标准化 → 归档 → 维护提醒 → 扫描")
     log.run("steward.py", "init")
@@ -157,8 +154,8 @@ def phase2():
     log = Log("阶段2-合并复用候选月报.md")
     log.h("# 阶段 2：合并模板 → 12 月 10 条提问（复用、问询、提炼）→ skill 候选 → 报告 → 团队模板包")
     log.h("## 模型写的合并稿（$TEST/merge.fixture）")
-    log.f.write("```markdown\n{}```\n\n".format((HERE / "merge.fixture").read_text(encoding="utf-8")))
-    log.run("maintain.py", "apply", HERE / "merge.fixture", "--now", "2026-12-01T09:20:00+08:00")
+    log.f.write("```markdown\n{}```\n\n".format((Path(__file__).with_name("merge.fixture")).read_text(encoding="utf-8")))
+    log.run("maintain.py", "apply", Path(__file__).with_name("merge.fixture"), "--now", "2026-12-01T09:20:00+08:00")
     verdicts = {}
     for item in fx.ITEMS[20:]:
         verbose = item["no"] in (21, 22, 24, 26, 27)
@@ -179,13 +176,10 @@ def phase2():
     log.run("report.py", "--month", "2026-12", "--out", HERE / "报告")
     log.h("## 团队模板包：导出（自动脱敏）并导入到同事的空库")
     pack = HERE / "团队模板包.json"
-    if pack.exists():
-        pack.unlink()
-        pack.with_suffix(".md").unlink()
+    assert not pack.exists()
     log.run("pack.py", "export", "--out", pack, "--name", "鸿蒙组模板包")
     colleague = HERE / "colleague-store"
-    if colleague.exists():
-        shutil.rmtree(str(colleague))
+    assert not colleague.exists()
     log.run("pack.py", "import", pack, home=colleague)
     log.run("pack.py", "import", pack, home=colleague)
     log.run("recommend.py", "search", "--text", "给 AlbumModel 的 sortByTime 写单元测试", home=colleague)

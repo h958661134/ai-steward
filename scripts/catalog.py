@@ -49,42 +49,143 @@ def normalize(page):
     return page
 
 
-def upgrade(root,cfg,apply):
-    """只做可逆的本地目录迁移。模型步骤始终由对话发起。"""
-    import handbook
-    from browse import VERSION
-    rules = settings(root)
-    library = rules.get("version","2.4")
-    require(library in ("2.4",VERSION),"不支持的库版本，请核对后再升级")
+LIBRARY = "_配置/库.json"
+
+
+def library_state(root):
+    require((root/LIBRARY).resolve()==root/LIBRARY,"库版本文件不允许链接")
+    return st.read_json(root/LIBRARY,dict(version="2.4"))
+
+
+def old_sessions(root,cfg,exact):
+    """只检查本库的游标。授权范围与真实会话在补提阶段再核对。"""
+    if not cfg.get("sources"):
+        return 0
     inbox = root/m.INBOX
-    rows = m.read_rows(root)
-    done,pending = [],[]
-    if library!=VERSION:
-        step = dict(id="catalog",title="备份原库，建立分类配置和原记录索引",kind="script",est=f"{len(rows)} 条")
-        if apply:
-            archive = handbook.backup(root)
-            m.indexes(root,rows)
-            rules["version"] = VERSION
-            m.save(root/CONFIG,rules)
-            done.append(dict(step,backup=archive))
-        else:
-            pending.append(step)
     count = 0
-    if cfg.get("sources"):
-        for path in (inbox/"cursors").glob("*.json"):
+    for path in (inbox/"cursors").glob("*.json"):
+        if (inbox/"general-cursors"/path.name).exists() or (inbox/"excluded"/path.stem).exists():
+            continue
+        if exact:
             cursor = st.read_json(path)
-            if (not cursor.get("undone") and not cursor.get("scoped")
-                    and not (inbox/"general-cursors"/path.name).exists()
-                    and not (inbox/"excluded"/path.stem).exists()):
-                count += 1
-    if count:
-        pending.append(dict(id="general",title="补提已授权旧会话的通用经验",kind="model",est=f"至多 {count} 会话"))
-    active = {r["id"]:r for r in rows if r["status"]!="merged" and not m.excluded(root,r["source"].rsplit("#",1)[0])}
-    items = pages(root)
-    if active and (any("revision" not in p or p["pending"] for p in items)
-                   or {i for p in items for i in p["ids"]}!=active.keys() or not current(items,active)
-                   or st.read_json(inbox/"handbook-retry.json",[])):
-        pending.append(dict(id="rebuild",title="按新词表重整手册",kind="model",est=f"{len(active)} 条"))
+            if cursor.get("undone") or cursor.get("scoped"):
+                continue
+        count += 1
+    return count
+
+
+def migration_sizes(root,cfg,exact):
+    # 仅尚未迁移的库需要估算。不得读取原件正文或打开授权会话。
+    inbox = root/m.INBOX
+    count = len(st.read_json(inbox/"index.json",[]))
+    report = st.read_json(inbox/"handbook-report.json",{})
+    rebuild = 0 if report and report.get("retry")==0 else count
+    return dict(catalog=count,general=old_sessions(root,cfg,exact),rebuild=rebuild)
+
+
+def migrate_catalog(root):
+    """只补元数据，不重命名用户文件，也不覆盖已存在的分类规则。"""
+    rules = settings(root)
+    if not (root/CONFIG).exists():
+        m.save(root/CONFIG,rules)
+    rows = m.rows(root)
+    m.indexes(root,rows)
+    if (root/PAGES).exists():
+        items = pages(root)
+        mapping = st.read_json(root/m.INBOX/"handbook-map.json",{})
+        paths = {r["id"]:mapping.get(r["path"]) for r in rows}
+        for p in items:
+            source = next((paths[i] for i in p["ids"] if paths.get(i)),None)
+            if source and source.startswith("手册/"):
+                p.setdefault("file",source.split("/",1)[1])
+        if items!=st.read_json(root/PAGES):
+            m.save(root/PAGES,items)
+    require(settings(root)==rules and (root/m.INBOX/"index.json").is_file()
+            and all("id" in p for p in st.read_json(root/PAGES,[])),"分类与页面元数据不完整")
+    return sum(r["status"]!="merged" for r in rows)
+
+
+def begin_step(root,state,ident):
+    # 在写锁中先备份、再记断点，续跑沿用首次执行前的快照。
+    import handbook
+    import zipfile
+    archives = state.setdefault("backups",{})
+    if ident not in archives:
+        archive = handbook.backup(root)
+        require(zipfile.is_zipfile(root/archive),"升级备份不可读")
+        archives[ident] = archive
+        m.save(root/LIBRARY,state)
+    require(zipfile.is_zipfile(root/archives[ident]),"升级备份不可读，请恢复原备份")
+    return archives[ident]
+
+
+def begin_model(root,ident):
+    state = library_state(root)
+    if ident in state.get("pending",{}):
+        return begin_step(root,state,ident)
+
+
+def finish_model(root,ident):
+    state = library_state(root)
+    if ident in state.get("pending",{}):
+        if ident=="general":
+            count = len(st.read_json(root/m.INBOX/"index.json",[]))
+            if count and ("rebuild" in state["pending"] or st.read_json(root/m.INBOX/"general-import.json",{}).get("entries")):
+                state["pending"]["rebuild"] = count
+        del state["pending"][ident]
+        m.save(root/LIBRARY,state)
+
+
+# 按版本追加。id 同时是本地断点名，已发布的 id 与成功条件不得挪作他用。
+MIGRATIONS = {
+    "2.4": dict(target="2.5.0",steps=[
+        dict(id="catalog",kind="script",idempotent=True,unit="条",run=migrate_catalog,
+             title="备份原库，建立分类配置并迁移手册元数据",
+             success="备份可读，分类配置、原件索引、页面编号与版本登记均已落盘"),
+        dict(id="general",kind="model",idempotent=True,unit="会话",
+             title="补提已授权旧会话的通用经验",command="sources.py rescan --general",
+             success="通用补扫完成且无提取错误，每个可补提的旧会话都有独立游标"),
+        dict(id="rebuild",kind="model",idempotent=True,unit="条",
+             title="复用原始记录和用户规则重整手册",command="handbook.py rebuild",
+             success="手册发布成功，覆盖所有有效来源且待重试为零"),
+    ])
+}
+
+
+def upgrade(root,cfg,apply):
+    """T1 仅返回公开字段。版本和未完成的模型步骤分开记录。"""
+    from browse import VERSION
+    state = library_state(root)
+    library = state["version"]
+    done,pending = [],[]
+    def public(step,n):
+        return dict(id=step["id"],title=step["title"],kind=step["kind"],est=f'{n} {step["unit"]}')
+    remaining = dict(state.get("pending",{}))
+    if library!=VERSION:
+        require(library in MIGRATIONS,"不支持的库版本，请核对后再升级")
+        migration = MIGRATIONS[library]
+        sizes = migration_sizes(root,cfg,apply)
+        for step in migration["steps"]:
+            ident = step["id"]
+            if step["kind"]=="model":
+                if sizes[ident]:
+                    remaining[ident] = sizes[ident]
+                continue
+            if not apply:
+                pending.append(public(step,sizes[ident]))
+                continue
+            archive = begin_step(root,state,ident)
+            active = step["run"](root)
+            if not (root/m.INBOX/"handbook-report.json").exists():
+                sizes["rebuild"] = active
+            done.append(dict(public(step,sizes[ident]),backup=archive))
+        if apply:
+            state.update(version=migration["target"],pending=remaining)
+            m.save(root/LIBRARY,state)
+    for migration in MIGRATIONS.values():
+        for step in migration["steps"]:
+            if step["id"] in remaining:
+                pending.append(public(step,remaining[step["id"]]))
     if apply:
         return dict(done=done,remaining=pending)
     return dict(skill=VERSION,library=library,pending=pending)
@@ -134,8 +235,6 @@ def preview(root,items,rules):
         path = p["directory"]
         if path not in rules["vocabulary"]:
             planned.setdefault(path,[]).append(p)
-    from browse import VERSION
-    rules["version"] = VERSION
     rules["proposed"] = sorted(planned,key=lambda p:(not within(p,"通用经验"),p))
     m.save(root/CONFIG,rules)
     moves = [dict(id=ps[0]["id"],title=f"{len(ps)} 页"+(" · "+ps[0]["reason"] if ps[0].get("reason") else ""),
@@ -268,6 +367,8 @@ def execute(args):
     from browse import API
     root,cfg = m.config(args.root)
     require((root/m.INBOX).resolve()==root/m.INBOX,"库目录不能为链接")
+    if args.cmd=="upgrade" and args.check:
+        return upgrade(root,cfg,False)
     with m.lock(root):
         require(not (root/m.INBOX/"relocate.json").exists(),"正在移动原记录，请稍后重试")
         if args.cmd=="upgrade":

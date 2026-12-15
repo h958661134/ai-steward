@@ -84,7 +84,14 @@ def parse_time(text):
 
 def home_dir(value=None):
     path = value or os.environ.get("AI_STEWARD_HOME") or str(Path.home() / ".ai-steward")
-    return Path(path).expanduser().resolve()
+    return private_path(path)
+
+
+def private_path(path):
+    dest = Path(path).expanduser().resolve()
+    if dest==SKILL_ROOT or SKILL_ROOT in dest.parents:
+        raise ValueError("个人数据必须放在技能目录外，请先迁移个人目录")
+    return dest
 
 
 def add_home(parser):

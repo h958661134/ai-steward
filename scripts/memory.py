@@ -72,6 +72,7 @@ def config(value=None):
     location = value or st.read_json(pointer(), {}).get("root")
     require(location, "首次请指定个人经验库目录，执行 memory.py init ROOT")
     root = Path(location).expanduser().resolve()
+    require(SKILL not in root.parents and root!=SKILL,"请使用技能目录外的个人库")
     cfg = st.read_json(root / "_config.json")
     require(cfg and cfg.get("version") == 2, "经验库配置缺失或版本不符，请核对路径")
     for field in ("stale_days","threshold","top_k"):
@@ -101,7 +102,8 @@ def init(root, sources=None, interactive=False):
         if new:
             import catalog
             from browse import VERSION
-            save(root/catalog.CONFIG,dict(catalog.settings(root),version=VERSION))
+            save(root/catalog.CONFIG,catalog.settings(root))
+            save(root/catalog.LIBRARY,dict(version=VERSION))
         dimensions = root/"自评/维度.json"
         if not dimensions.exists():
             save(dimensions, st.read_json(SKILL/"templates/dimensions.json"))
@@ -614,6 +616,7 @@ def main():
     first.add_argument("--interactive",action="store_true",help="仅限获准的内网当前会话，逐批输出脱敏材料")
     block = sub.add_parser("exclude",help="只留排除摘要，阻止该会话后续归档和补扫")
     block.add_argument("--session",help="来源会话编号，默认用 DSH_SESSION_ID")
+    sub.add_parser("defer-upgrade",help="记录用户拒绝本版升级，不再自动提醒").add_argument("version")
     sub.add_parser("index", help="重建各层索引、提示及案例")
     sub.add_parser("undo", help="撤销一批自动归档").add_argument("batch")
     sub.add_parser("reviewed", help="记录已处理的提案").add_argument("skill")
@@ -637,6 +640,14 @@ def main():
         return init(args.directory,args.source,args.interactive)
     root,cfg = config(args.root)
     with lock(root):
+        if args.action=="defer-upgrade":
+            import catalog
+            from browse import VERSION
+            require(args.version==VERSION,"当前技能版本已变化，请重新检查")
+            state = catalog.library_state(root)
+            if state.get("dismissed")!=VERSION:
+                save(root/catalog.LIBRARY,dict(state,dismissed=VERSION))
+            return print("本版不再自动提示升级。")
         if args.action == "exclude":
             exclude(root, args.session or os.getenv("DSH_SESSION_ID"))
             return print("已排除本会话。")

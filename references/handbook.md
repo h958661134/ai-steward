@@ -7,7 +7,12 @@
 
 ## 老库重整与续跑
 
-先执行 `python -X utf8 scripts/steward.py upgrade --check --root "ROOT" --json`。核对库版本和清单。`upgrade --apply` 为每个脚本步骤先做备份，只迁移本地资料。remaining 内的模型步骤在获准环境由助手继续，旧会话补提在前，手册重建在后。
+覆盖技能目录后无需重新初始化。每轮先运行 `python -X utf8 scripts/steward.py upgrade --check --json`，也可加 `--root "ROOT"`。此命令不读取原会话、不调用模型。区分未连接、读库错误和没有待办。版本和升级断点在个人库 `_配置/库.json`，分类规则在 `_配置/分类.json`，授权来源仍在 `_config.json`。
+
+1. 查看 skill、library 和 pending。自动检查有待办时，若该库的 dismissed 等于 skill，本版不再主动询问。用户明确说“升级 AI 管家”时重新展示实际待办。拒绝时运行 `python -X utf8 scripts/memory.py --root "ROOT" defer-upgrade 2.5.0`，版本使用本次检查返回的 skill。用户禁止留存时遵守禁令。
+2. 一次列出脚本步骤、模型步骤、授权来源边界、备份位置、会话及条目规模、预计耗时并请用户确认。按本机最近同类批次耗时乘预计批数，补提批数按会话数与 batch_size 粗估，另计每仓分类、逐页起草和合并证伪。没有历史速度时给带假设的范围，例如按每次 10 至 30 秒、预计 20 次调用，模型约 3 至 10 分钟，另计备份和重试。不可把估算当成承诺。已有确认且范围未变时从断点继续。
+3. 确认后执行 `python -X utf8 scripts/steward.py upgrade --apply --root "ROOT" --json`。只执行 script，保留用户配置、移动和授权记录。每一步开始前自动备份，重试沿用该步备份。模型步骤由对话助手接续，插件不启动模型。
+4. 只执行 remaining 列出的步骤。先按 general 运行 `python -X utf8 scripts/sources.py rescan --general --root "ROOT"`，再按 rebuild 重建手册。补提只处理能核对的已授权旧会话，保留已提取的工程记录。两步都在时统一在重建阶段发布。未核实或未授权模型时保留待办。中断后用原命令续跑，前台模式保留 --interactive。最后再查 --check，只有 pending 为空才报告升级完成。
 
 `python -X utf8 scripts/handbook.py rebuild --root "ROOT"` 自动备份至 _inbox/backups 后只读取既有 v2 经验库，在库内生成 总览.md 与 手册/通用经验/类目/主题、手册/工程/仓库/任务/主题下的中文页面。若仅获准前台处理，加 --interactive，按上面第 3 步继续。无需重新授权旧来源或读取原会话正文。项目名从内容归纳，同一项目统一目录，工程经验默认不跨项目合并，通用经验跨仓整理。原库项目名、组织顺序与条目编号不变。首次重建索引或重整手册会把 projects 与 _global 收入 _原始记录，重新校验依赖旧路径的审批批次。手册是阅读副本，不替代原条目合并审批。来源链接先回到带会话号和段号的原条目，有本地定位记录再附原文件链接。压缩包和数据库链接只定位到文件。库内 Markdown 相对链接随原件更新。外部文档中写死的路径请在 _原始记录/旧路径.md 点开新位置，旧路径到编号和手册页的映射分别在 _inbox/legacy-paths.json、_inbox/handbook-map.json。
 

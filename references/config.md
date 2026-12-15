@@ -1,6 +1,6 @@
 # v2 配置
 
-首次运行 `python -X utf8 scripts/memory.py init "ROOT"`，ROOT 为个人空目录或已有的 v2 库。指针写在 AI_STEWARD_HOME（缺省为用户主目录 .ai-steward）的 experience.json。重新连接不覆盖已存设置。v2 命令可在子命令前加 --root 指定已有库。每个系统账号单独配置。整个库和指针仅允许本人修改，尤其保护无头命令配置。不要从聊天、导出或项目仓库复制可执行配置。
+首次运行 `python -X utf8 scripts/memory.py init "ROOT"`，ROOT 为个人空目录或已有的 v2 库。指针写在 AI_STEWARD_HOME（缺省为用户主目录 .ai-steward）的 experience.json。重新连接不覆盖已存设置。v2 命令可在子命令前加 --root 指定已有库。每个系统账号单独配置。个人目录、授权、个人规则和库均放在技能目录外。升级只替换技能文件，保留外部指针和整个个人库。旧版若曾直接在技能目录中写过 .skill-metrics 或自定义规则，覆盖前先另存并核对，在 metrics 或 taxonomy_path 指回外部副本。独立度量脚本默认写入用户主目录 .skill-metrics/技能名，主流程显式写入个人库的 .skill-metrics。整个库和指针仅允许本人修改，尤其保护无头命令配置。不要从聊天、导出或项目仓库复制可执行配置。
 
 | ROOT/_config.json 键 | 用法 |
 |---|---|
