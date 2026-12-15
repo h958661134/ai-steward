@@ -76,9 +76,11 @@ cfg.update(headless_verified=True)
 put(conf,cfg)
 first = json.loads(run("history",exports,fail=True,code=1))
 assert first["done"]==15 and first["errors"],first
-count = len(read(calls).splitlines())
+def extraction_count():
+    return sum("lines" in json.loads(line)["data"][0] for line in read(calls).splitlines())
+count = extraction_count()
 second = json.loads(run("history",exports))
-assert second["done"]==3 and second["unchanged"]==15 and len(read(calls).splitlines())==count+1
+assert second["done"]==3 and second["unchanged"]==15 and extraction_count()==count+1
 assert not (d/"escape.txt").exists()
 assert json.loads(run("history",exports))["unchanged"]==18
 assert len(listing())==18 and all(r["status"]=="auto" for r in listing())

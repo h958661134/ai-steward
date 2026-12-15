@@ -30,6 +30,13 @@ def fake():
         print(json.dumps(request,ensure_ascii=False),file=f)
     out = []
     for job in request["data"]:
+        if "items" in job and "candidates" in job["items"][0]:
+            out.append(dict(key=job["key"],targets={r["id"]:r["candidates"][0]["id"] for r in job["items"]}))
+            continue
+        if "vocabulary" in job:
+            out.append(dict(key=job["key"],repo={"甲":"甲仓库","_global":"全局仓库"}.get(job["project"],"星舟相册"),vocabulary=[["排障","离线同步"]],
+                            groups=[dict(task="排障",topic="离线同步",reason="独立故障",ids=[x["id"] for x in job["items"]])]))
+            continue
         if "draft" in job:
             out.append(dict(key=job["key"],same=True,reason="均由恢复时重复追加导致"))
             continue
@@ -38,6 +45,7 @@ def fake():
                         slug="重连-列表重复",title="重连后列表重复",summary="按主键覆盖重放记录。",
                         trigger="断网后恢复连接",cause="重复追加",steps=["按主键合并"],verify="对比主键数",
                         pitfall="不能仅比较标题",scope="离线列表")
+            page.update(job["position"])
             out.append(dict(key=job["key"],pages=[page]))
             continue
         entries = []
@@ -148,9 +156,11 @@ class Regression(unittest.TestCase):
         self.assertEqual(self.scan()["done"],1)
         self.assertEqual(self.scan()["unchanged"],1)
         self.assertEqual(sorted(r["title"] for r in self.index()),["本轮 BUG-11","本轮 BUG-12"])
-        calls=self.calls.read_text(encoding="utf8").splitlines()
+        calls=[x for x in self.calls.read_text(encoding="utf8").splitlines() if "lines" in json.loads(x)["data"][0]]
         self.assertEqual(len(calls),2)
-        self.assertNotIn("BUG-11",calls[1])
+        continuation = json.loads(calls[1])["data"][0]
+        self.assertNotIn("BUG-11",str(continuation["lines"]))
+        self.assertEqual(continuation["correctionCandidate"],"助手 BUG-11")
         self.assertNotIn("PRIVATE",str(calls))
         self.assertIn("新增 0",self.card("sid","P2"))
         rec=next(x for x in (self.root/"_inbox/sessions").glob("*.json") if "6" in load(x)["segments"])
@@ -190,7 +200,7 @@ class Regression(unittest.TestCase):
         marker=json.dumps(dict(marker="AI_STEWARD_INTERNAL_V2",instruction="提炼",data=[]))
         self.session.write_text(native("internal",[(marker,"BUG-01")]),encoding="utf8")
         self.assertEqual(self.scan()["outside"],1)
-        self.assertEqual(len(self.calls.read_text(encoding="utf8").splitlines()),2)
+        self.assertEqual(sum("lines" in json.loads(x)["data"][0] for x in self.calls.read_text(encoding="utf8").splitlines()),2)
 
     def test_flat_control_and_epoch_header(self):
         events=[dict(seq=0,type="turn/start"),dict(seq=1,type="user/message",source="user",text="复测"),

@@ -17,7 +17,7 @@ def query(*args, error=None):
                           capture_output=True, encoding="utf8")
     data = json.loads(proc.stdout)
     assert proc.returncode == int(error is not None) and data.get("error") == error, data
-    assert data["api"] == 1 and data["version"] == "2.4"
+    assert data["api"] == 2 and data["version"] == "2.5.0"
     return data
 
 
@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as temp:
     os.environ["AI_STEWARD_HOME"] = str(base / "配置")
     version = subprocess.check_output([sys.executable, "-B", "-I", "-S", "-X", "utf8",
                                        str(scripts / "steward.py"), "version", "--json"])
-    assert json.loads(version) == {"version": "2.4", "api": 1, "reviewApi": 1}
+    assert json.loads(version) == {"version": "2.5.0", "api": 2, "reviewApi": 1}
     assert not list(base.iterdir())
     root = base / "测试 库"
     m.init(root)

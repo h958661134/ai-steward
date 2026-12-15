@@ -463,6 +463,14 @@ def cmd_version(args):
 
 
 def main():
+    args = sys.argv[1:]
+    probe = args[:]
+    while probe and probe[0] in ("--root","--json"):
+        del probe[:2 if probe[0]=="--root" else 1]
+    if probe and probe[0] in ("tree","pages","page","folder","undo","upgrade"):
+        sys.path.insert(0,str(SKILL_ROOT/"scripts"))
+        import catalog
+        sys.exit(catalog.cli(args))
     parser = argparse.ArgumentParser(description="AI 管家入口：init 初始化，status 检查提醒，session 开会话，"
                                                  "config 查看配置，skill-material 导出 skill 访谈素材")
     sub = parser.add_subparsers(dest="cmd", required=True)

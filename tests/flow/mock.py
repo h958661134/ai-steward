@@ -6,6 +6,26 @@ with calls.open("a",encoding="utf8") as f:
     f.write(json.dumps(req,ensure_ascii=False)+"\n")
 out = []
 for d in req["data"]:
+    if "items" in d:
+        ids = [r["id"] for r in d["items"]]
+        if "vocabulary" in d:
+            groups = {}
+            for row in d["items"]:
+                groups.setdefault(row["type"],[]).append(row["id"])
+            out.append(dict(key=d["key"],repo=d["project"],vocabulary=[["协作","迭代总结"]],
+                       groups=[dict(ids=g,task="协作",topic="迭代总结",reason="统一迭代") for g in groups.values()]))
+        elif "draft" in d:
+            out.append(dict(key=d["key"],same=True,reason="虚构同一迭代"))
+        elif "candidates" in d["items"][0]:
+            out.append(dict(key=d["key"],targets={i:"" for i in ids}))
+        elif "position" in d:
+            page = dict(d["position"],ids=ids,title="迭代总结",slug="迭代记录",summary="核对迭代记录",
+                        trigger="回顾",cause="需要复核",steps=["检查记录"],verify="逐条核对",
+                        pitfall="不可跳过",scope="本轮")
+            out.append(dict(key=d["key"],pages=[page]))
+        else:
+            out.append(dict(key=d["key"],general=[],repo=ids))
+        continue
     if "entries" in d:
         source=d["entries"][0]
         title,body={

@@ -20,6 +20,7 @@ from redact import compile_rules, redact_obj
 SKILL = st.SKILL_ROOT
 TYPES = "上下文卡 流程 经验 工作记录 项目经验 决策 AI用法 模板 未决".split()
 FIELDS = "id type project title tags date source evidence status confidence".split()
+OPTIONAL = ["scope"]
 INBOX = "_inbox"
 RAW = "_原始记录"
 
@@ -85,7 +86,8 @@ def init(root, sources=None, interactive=False):
     root = Path(root).expanduser().resolve()
     require(SKILL not in root.parents and root != SKILL, "请选技能目录外的私有目录")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not (root / "_config.json").exists():
+    new = not (root / "_config.json").exists()
+    if new:
         require(not any(root.iterdir()), "首次请指定空目录，避免覆盖现有资料")
         save(root / "_config.json", dict(version=2, aliases={}, top_k=5, stale_days=180,
              threshold=3, redact_rules=st.load_config(st.home_dir())["redact_rules"],
@@ -96,6 +98,10 @@ def init(root, sources=None, interactive=False):
     for d in (INBOX, RAW, "自评"):
         (root/d).mkdir(parents=True, exist_ok=True)
     with lock(root):
+        if new:
+            import catalog
+            from browse import VERSION
+            save(root/catalog.CONFIG,dict(catalog.settings(root),version=VERSION))
         dimensions = root/"自评/维度.json"
         if not dimensions.exists():
             save(dimensions, st.read_json(SKILL/"templates/dimensions.json"))
@@ -141,6 +147,7 @@ def line(s, limit=500):
 
 def validate(r):
     require(all(k in r for k in FIELDS), "条目缺字段")
+    require(r.get("scope","repo") in ("general","repo"),"scope 须为 general 或 repo")
     require(re.fullmatch(r"EXP-[\w-]+", r["id"]), "条目编号非法")
     name(r["project"])
     line(r["title"], 160)
@@ -164,7 +171,7 @@ def parse(path):
     for row in parts[1].splitlines():
         k, sep, v = row.partition(":")
         v = v.strip()
-        require(sep and k in FIELDS and k not in r, "不支持的文件头字段 " + k)
+        require(sep and k in FIELDS+OPTIONAL and k not in r, "不支持的文件头字段 " + k)
         if v.startswith('"'):
             v = json.loads(v)
         elif k in ("tags", "evidence"):
@@ -184,7 +191,7 @@ def render(r):
         if isinstance(v, list) or v.startswith(("#", '"', "'", "[", "{", ">", "|", "*", "&")) or ": " in v or " #" in v:
             return dump(v)
         return v
-    return "---\n" + "".join(k + ": " + scalar(k) + "\n" for k in FIELDS) + "---\n" + r["body"].strip() + "\n"
+    return "---\n" + "".join(k + ": " + scalar(k) + "\n" for k in FIELDS+OPTIONAL if k in r) + "---\n" + r["body"].strip() + "\n"
 
 
 def folder(root, p):
@@ -243,7 +250,7 @@ def indexes(root, records=None):
     layout.sync(root,records)
     index = []
     for r in records:
-        data = {k:r[k] for k in FIELDS+["path"]}
+        data = {k:r[k] for k in FIELDS+OPTIONAL+["path"] if k in r}
         if r["type"]=="上下文卡":
             data["updated"] = (root/r["path"]).stat().st_mtime_ns
         index.append(data)
@@ -263,8 +270,16 @@ def search(root, cfg, args):
     k = args.k if args.k is not None else cfg["top_k"]
     require(1 <= k <= 50, "K 范围为 1 到 50")
     result = []
+    tips = []
+    for page in st.read_json(root/INBOX/"handbook-pages.json",[]):
+        if page.get("general") and page["task"] in ("常被纠正","我的习惯与偏好") and page.get("status")=="confirmed":
+            if not any(excluded(root,sid) for sid in page.get("sessions",[])):
+                tips.append(page)
+    tips.sort(key=lambda p:(p.get("pinned",False),p["count"],p["date"]),reverse=True)
+    hints = [p["summary"][:90] for name in ("常被纠正","我的习惯与偏好")
+             for p in [next((t for t in tips if t["task"]==name),None)] if p]
     for r in st.read_json(root/INBOX/"index.json", []):
-        if r["project"] not in (p, "_global") or r["status"] not in ("auto", "confirmed"):
+        if (r.get("scope")!="general" and r["project"] not in (p, "_global")) or r["status"] not in ("auto", "confirmed"):
             continue
         tag_hits = len(q & st.tokens(" ".join(r["tags"])))
         hits = len(q & st.tokens(r["title"]))
@@ -285,7 +300,7 @@ def search(root, cfg, args):
         chosen.append(dict(r, body=original["body"][:1800]))
         if len(chosen) == k:
             break
-    return dict(project=p, entries=chosen, notices=fresh(root))
+    return dict(guidance=hints, project=p, entries=chosen, notices=fresh(root))
 
 
 def receipt(root, sid):
@@ -347,7 +362,7 @@ def entry(cfg, sid, p, day, item, n):
     import layout
     layout.category(dict(title=item["title"],type=t,tags=item.get("tags",[])))
     return validate(dict(id="EXP-"+stamp.replace("-", "")+"-"+key([sid, n])[:14],
-        source=sid+"#"+seg, type=t, project=item.get("project", p), date=stamp,
+        source=sid+"#"+seg, scope=item.get("scope","repo"), type=t, project=item.get("project", p), date=stamp,
         title=line(item["title"], 160), tags=item.get("tags", []), status="auto",
         confidence=item.get("confidence", "中"), evidence=proofs(item.get("evidence", [])),
         body=item["body"]))
@@ -370,6 +385,19 @@ def proposals(root, cfg):
     for path in sorted((root/INBOX/"sessions").glob("*.json")):
         for f in st.read_json(path).get("failures", []):
             groups[f["skill"]][f["ref"]] = f
+    # 同一页由模型确认同题并通过证伪，按独立纠正轮次累计，禁止混合不同纠正凑数。
+    repeated = set()
+    for page in st.read_json(root/INBOX/"handbook-pages.json",[]):
+        if not page.get("general") or page["task"]!="常被纠正" or page.get("status")!="confirmed":
+            continue
+        sources = set(page.get("corrections",[]))
+        if len(sources)<3 or any(excluded(root,s.split("#")[0]) for s in sources):
+            continue
+        for source in sorted(sources):
+            ref = key(["correction",source])
+            repeated.add(ref)
+            groups["ai-steward"][ref] = dict(ref=ref,skill="ai-steward",failure_type=page["title"],
+                    input=page["trigger"],actual=page["cause"],expected=page["summary"])
     pending = []
     for skill, by_ref in groups.items():
         dest = base/skill
@@ -400,7 +428,7 @@ def proposals(root, cfg):
             pending.append(f"{skill} 的反馈已暂存，待核实内置目标技能和 collect 工作区后重试")
         done = set(st.read_json(dest/"processed.json", []))
         new = [f for f in items if f["ref"] not in done]
-        if len(new) < cfg["threshold"]:
+        if len(new) < cfg["threshold"] and not any(f["ref"] in repeated for f in new):
             if (dest/"自进化提案.md").exists():
                 write(dest/"自进化提案.md","# 已失效 · 当前反馈不足阈值\n")
             continue
@@ -423,7 +451,7 @@ def proposals(root, cfg):
 
 def notices(root):
     return sum((st.read_json(root/INBOX/file, []) for file in
-                ("pending.json","proposals.json","alerts.json","scan-alerts.json","layout-alerts.json")), [])
+                ("pending.json","proposals.json","alerts.json","scan-alerts.json","layout-alerts.json","book-alerts.json")), [])
 
 
 def fresh(root):
@@ -441,7 +469,7 @@ def log_work(root, work, accepted):
     started = st.parse_time(draft["start"])
     minutes = max(0,(st.now()-started).total_seconds()/60)
     subprocess.run([sys.executable,"-B","-X","utf8",str(SKILL/"scripts/skill_metrics.py"),
-                    "--dir",str(root/".skill-metrics"),"log","--skill-version","2.4",
+                    "--dir",str(root/".skill-metrics"),"log","--skill-version","2.5.0",
                     "--minutes",str(round(minutes,2)),"--outputs","1","--accepted",accepted,
                     "--no-user-id"],check=True,stdout=subprocess.DEVNULL)
 

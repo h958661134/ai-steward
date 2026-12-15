@@ -41,11 +41,11 @@ class V24(unittest.TestCase):
             path.write_text(native("s"+str(n),[("断网重连，列表重复","BUG-10")]),encoding="utf8")
         self.assertFalse(self.calls.exists())
         out = self.mem("init",self.root,"--source","dsh="+str(self.d/"sessions"))
-        for value in ("来源 1 个","可读会话 3 个","新增条目 3 条","手册共 1 条","合并 1 组"):
+        for value in ("来源 1 个","可读会话 3 个","新增条目 3 条","手册 1 页","工程 1"):
             self.assertIn(value,out)
         self.assertEqual(len(self.index()),3)
         self.assertTrue(load(self.root/"_inbox/import.json")["complete"])
-        path = self.root/"手册/星舟相册/排障/离线同步/重连-列表重复.md"
+        path = self.root/"手册/工程/星舟相册/排障/离线同步/重连-列表重复.md"
         article = path.read_text(encoding="utf8")
         self.assertEqual(article.count("[原会话文件]"),3)
         for s in ("一句话结论","根因","解决步骤","踩过的坑","3 次","来源会话"):
@@ -97,7 +97,7 @@ class V24(unittest.TestCase):
         self.assertEqual(report["states"],dict(error=1,aborted=1,unfinished=3,completed=2))
         self.assertEqual(report["errors"],[])
         jobs = [j for line in self.calls.read_text(encoding="utf8").splitlines()
-                for j in json.loads(line)["data"]]
+                for j in json.loads(line)["data"] if "lines" in j]
         self.assertEqual(len(jobs),7)
         self.assertTrue(all(sum(t.startswith("用户 ") for _,t in j["lines"])==1 for j in jobs))
         rows = self.index()
@@ -182,6 +182,10 @@ class V24(unittest.TestCase):
         data = reply(self.cli("sources","resume","--interactive",code=3))
         self.assertEqual(len(self.index()),1)
         job = data["request"]["data"][0]
+        save(Path(data["reply"]),[dict(key=job["key"],repo="云端相册",vocabulary=[["排障","离线同步与重连"]],
+             groups=[dict(task="排障",topic="离线同步与重连",ids=[job["items"][0]["id"]],reason="只有离线恢复受影响")])])
+        data = reply(self.cli("handbook","--interactive",code=3))
+        job = data["request"]["data"][0]
         save(Path(data["reply"]),[dict(key=job["key"],pages=[page([job["items"][0]["id"]])])])
         self.cli("handbook","--interactive")
         self.assertTrue((self.root/"总览.md").is_file())
@@ -195,16 +199,19 @@ class V24(unittest.TestCase):
         def model(cfg,instruction,data):
             job = data[0]
             calls.append(instruction)
+            if "vocabulary" in job:
+                return [dict(key=job["key"],repo="云端相册",vocabulary=[["排障","离线同步与重连"]],
+                     groups=[dict(task="排障",topic="离线同步与重连",ids=[i["id"] for i in job["items"]])])]
             if instruction==book.CHECK:
-                if len(calls)==2:
+                if calls.count(book.CHECK)==1:
                     raise TimeoutError
                 return [dict(key=job["key"],same=False,reason="图片缓存与列表主键不同")]
             return [dict(key=job["key"],pages=[page([x["id"] for x in job["items"]],job["items"][0]["body"])])]
         with patch.object(history,"invoke",model):
-            with self.assertRaises(TimeoutError):
-                book.build(self.root,load(self.cfg))
+            self.assertEqual(book.build(self.root,load(self.cfg))["retry"],1)
             self.assertFalse((self.root/"总览.md").exists())
-            self.assertEqual(book.build(self.root,load(self.cfg)),dict(pages=2,merged=0))
+            result = book.build(self.root,load(self.cfg))
+            self.assertEqual((result["pages"],result["merged"],result["retry"]),(2,0,0))
         self.assertEqual(calls.count(book.DRAFT),3)
         self.assertEqual(old,self.index())
         for r in old:

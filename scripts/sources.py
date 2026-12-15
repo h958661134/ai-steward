@@ -127,7 +127,7 @@ def configured(cfg):
     return selected
 
 
-def start(root,specs=None,interactive=False):
+def start(root,specs=None,interactive=False,general=False):
     import handbook
     import subprocess
     from collections import Counter
@@ -155,7 +155,7 @@ def start(root,specs=None,interactive=False):
     if interactive:
         cfg["_foreground"] = root/m.INBOX/"replies"
     try:
-        report = h.scan(root,cfg,history=True,progress_cb=progress)
+        report = h.scan(root,cfg,history=True,progress_cb=progress,general=general)
     except h.AwaitReply:
         print("前台提取未完成，按 reply 写入结果后立即运行 sources.py resume --interactive")
         return 3
@@ -175,7 +175,7 @@ def start(root,specs=None,interactive=False):
             print("零新增。模型未提取到有效事实，请核对脱敏导出与 _inbox/progress 的提取结果。")
         else:
             print("零新增。会话已处理或已排除，请核对授权目录与回执，勿清除排除标记。")
-    book = dict(pages=0,merged=0)
+    book = handbook.summary([],[])
     try:
         if st.read_json(root/m.INBOX/"index.json",[]):
             book = handbook.build(root,cfg)
@@ -183,19 +183,25 @@ def start(root,specs=None,interactive=False):
         print("前台手册未完成，按 reply 写入结果后立即运行 handbook.py --interactive")
         return 3
     except (ValueError,KeyError,TypeError,AttributeError,OSError,subprocess.SubprocessError) as exc:
-        print("本轮手册生成 0 条，合并 0 组。请核对后运行 handbook.py 续跑：",exc)
+        print("手册发布中断，请核对后运行 handbook.py 续跑：",exc)
         return 1
-    print("手册共 {pages} 条 · 合并 {merged} 组".format(**book))
-    return int(bool(report["errors"]))
+    if not book["pages"] and not book["reasons"]:
+        book["reasons"].append("没有可归档条目，见上述提取结果")
+    print(handbook.report(book))
+    handbook.preview_text(root)
+    return int(bool(report["errors"] or book["retry"]))
 
 
 if __name__=="__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--root")
-    cli.add_argument("action",choices=["resume"])
+    cli.add_argument("action",choices=["resume","rescan"])
     cli.add_argument("--interactive",action="store_true")
+    cli.add_argument("--general",action="store_true")
     args = cli.parse_args()
+    if args.general!=(args.action=="rescan"):
+        cli.error("补提通用经验请使用 rescan --general")
     try:
-        sys.exit(start(args.root,interactive=args.interactive))
+        sys.exit(start(args.root,interactive=args.interactive,general=args.general))
     except (OSError,ValueError,TypeError,KeyError) as exc:
         sys.exit("导入未完成："+str(exc))
